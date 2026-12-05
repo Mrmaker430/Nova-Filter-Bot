@@ -30,6 +30,18 @@ async def repair_mode_cmd(client, message):
         await db.set_repair_mode(False)
         await message.reply_text("✅ Repair Mode deactivated successfully.")
 
+@Client.on_message(filters.command("movie_update") & filters.incoming & filters.user(ADMINS))
+async def movie_update_cmd(client, message):
+    args = message.text.split()
+    if len(args) != 2 or args[1].lower() not in ["on", "off"]:
+        return await message.reply_text("ℹ️ Usage: `/movie_update on` or `/movie_update off`")
+
+    enabled = args[1].lower() == "on"
+    await db.set_movie_update(enabled)
+    status = "enabled" if enabled else "disabled"
+    await message.reply_text(f"✅ Automatic movie update posts are now <b>{status}</b>.")
+
+
 @Client.on_message(filters.command("start") & filters.incoming)
 async def start(client, message):
         
