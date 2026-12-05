@@ -241,6 +241,15 @@ class Database:
             return []
         
 
+    async def get_movie_update(self):
+        stg = await self.stg.find_one({'id': BOT_ID})
+        if not stg:
+            return True
+        return stg.get('MOVIE_UPDATE', True)
+
+    async def set_movie_update(self, value: bool):
+        await self.stg.update_one({'id': BOT_ID}, {'$set': {'MOVIE_UPDATE': value}}, upsert=True)
+
     async def get_repair_mode(self):
         stg = await self.stg.find_one({'id': BOT_ID})
         if not stg:
