@@ -14,6 +14,32 @@ from database.users_chats_db import db
 from database.ia_filterdb import delete_files, db_count_documents, second_db_count_documents, get_search_results
 from plugins.commands import get_grp_stg
 from urllib.parse import quote
+from html import escape
+
+async def log_search_event(client, message, event="SEARCH"):
+    user = message.from_user
+    if not user:
+        return
+    name = escape(user.first_name or "Unknown")
+    username = f"@{escape(user.username)}" if user.username else "—"
+    query = escape((message.text or "").strip())
+    chat_title = escape(message.chat.title or "Private") if message.chat else "Unknown"
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    label = "❌ NO RESULTS" if event == "NO_RESULTS" else "🔎 SEARCH"
+    try:
+        await client.send_message(
+            LOG_CHANNEL,
+            f"<b>{label}</b>\n\n"
+            f"👤 <b>Name:</b> {name}\n"
+            f"🔗 <b>Username:</b> {username}\n"
+            f"🆔 <b>User ID:</b> <code>{user.id}</code>\n"
+            f"💬 <b>Chat:</b> {chat_title}\n"
+            f"🔍 <b>Query:</b> <code>{query}</code>\n"
+            f"🕒 <b>Time:</b> <code>{timestamp}</code>"
+        )
+    except Exception as e:
+        print(f"Could not send search log: {e}")
+
 
 BUTTONS = {}
 CAP = {}
@@ -168,6 +194,7 @@ async def pm_search(client, message):
     
     if not PM_SEARCH:
         return await message.reply_text('⚠️ PM search was disabled!')
+    await log_search_event(client, message, "SEARCH")
     if await is_premium(message.from_user.id, client):
         if not AUTO_FILTER:
             return await message.reply_text('⚠️ Auto filter was disabled!')
@@ -182,6 +209,8 @@ async def pm_search(client, message):
             InlineKeyboardButton('🤑 Buy Premium', url=f"https://t.me/{temp.U_NAME}?start=premium")
             ]]
         reply_markup=InlineKeyboardMarkup(btn)
+        if int(total) == 0:
+            await log_search_event(client, message, "NO_RESULTS")
         if int(total) != 0:
             await message.reply_text(f'<b><i>🤗 total <code>{total}</code> results found in this group 👇</i></b>\n\nor buy premium subscription', reply_markup=reply_markup)
 
@@ -198,6 +227,9 @@ async def group_search(client, message):
             return
         if SUPPORT_GROUP and message.chat.id == SUPPORT_GROUP:
             files = await get_search_results(message.text)
+            await log_search_event(client, message, "SEARCH")
+            if not files:
+                await log_search_event(client, message, "NO_RESULTS")
             if files:
                 btn = [[
                     InlineKeyboardButton("📍 Here", url=FILMS_LINK)
@@ -208,6 +240,7 @@ async def group_search(client, message):
         if message.text.startswith("/") or re.findall(r'https?://\S+|www\.\S+|t\.me/\S+|@\w+', message.text):
             return
 
+        await log_search_event(client, message, "SEARCH")
         s = await message.reply(f"<b><i>🔎 `{message.text}` searching...</i></b>")
         await auto_filter(client, message, s)
     else:
@@ -1636,6 +1669,7 @@ async def auto_filter(client, msg, s, spoll=False):
             files = await get_search_results(search)
             QUERY_CACHE[cache_key] = files
         if not files:
+            await log_search_event(client, message, "NO_RESULTS")
             if settings["spell_check"]:
                 await advantage_spell_chok(message, s)
             else:
