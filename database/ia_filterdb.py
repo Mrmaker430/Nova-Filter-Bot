@@ -100,8 +100,10 @@ async def trigger_update_if_new(title, year):
             "title": normalized_title, 
             "year": year
         })
-        from utils import send_update
-        asyncio.create_task(send_update(title, year))
+        from database.users_chats_db import db
+        if await db.get_movie_update():
+            from utils import send_update
+            asyncio.create_task(send_update(title, year))
     except DuplicateKeyError:
         pass
 
