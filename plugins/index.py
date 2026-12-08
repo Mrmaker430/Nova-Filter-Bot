@@ -152,5 +152,6 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip):
             await msg.reply(f"❌ <b>Index Canceled Due to Error!</b>\n\n<blockquote>⚠️ Details: <code>{e}</code></blockquote>")
             await flush_pending()
         else:
+            await flush_pending()
             time_taken = get_readable_time(time.time()-start_time)
             await msg.edit(f"🎉 <b>Successfully Saved <code>{total_files}</code> Files to Database!</b>\n\n<blockquote>⏱️ <b>Time Taken:</b> {time_taken}\n⏩ <b>Duplicate Files Skipped:</b> <code>{duplicate}</code>\n🗑️ <b>Deleted Messages Skipped:</b> <code>{deleted}</code>\n💬 <b>Non-Media Skipped:</b> <code>{no_media + unsupported}</code>\n📂 <b>Unsupported Media:</b> <code>{unsupported}</code>\n❌ <b>Errors Occurred:</b> <code>{errors}</code>\n⚠️ <b>Bad Files Ignored:</b> <code>{badfiles}</code></blockquote>")
