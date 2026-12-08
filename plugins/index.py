@@ -4,7 +4,7 @@ import asyncio
 from pyrogram import Client, filters, enums
 from pyrogram.errors import FloodWait, MessageNotModified
 from info import ADMINS, INDEX_EXTENSIONS
-from database.ia_filterdb import save_file
+from database.ia_filterdb import save_files
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from utils import temp, get_readable_time
 
@@ -90,17 +90,33 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip):
     unsupported = 0
     badfiles = 0
     current = skip
+    pending_media = []
+
+    async def flush_pending():
+        nonlocal total_files, duplicate, errors, pending_media
+        if not pending_media:
+            return
+        statuses = await save_files(pending_media)
+        for status in statuses:
+            if status == 'suc':
+                total_files += 1
+            elif status == 'dup':
+                duplicate += 1
+            else:
+                errors += 1
+        pending_media = []
     
     async with lock:
         try:
             async for message in bot.iter_messages(chat, lst_msg_id, skip):
                 time_taken = get_readable_time(time.time()-start_time)
                 if temp.CANCEL:
+                    await flush_pending()
                     temp.CANCEL = False
                     await msg.edit(f"🛑 <b>Successfully Cancelled!</b>\n\n<blockquote>⏱️ <b>Time Taken:</b> {time_taken}\n✅ <b>Saved to Database:</b> <code>{total_files}</code> files\n⏩ <b>Duplicate Files Skipped:</b> <code>{duplicate}</code>\n🗑️ <b>Deleted Messages Skipped:</b> <code>{deleted}</code>\n💬 <b>Non-Media Skipped:</b> <code>{no_media + unsupported}</code>\n📂 <b>Unsupported Media:</b> <code>{unsupported}</code>\n❌ <b>Errors Occurred:</b> <code>{errors}</code>\n⚠️ <b>Bad Files Ignored:</b> <code>{badfiles}</code></blockquote>")
                     return
                 current += 1
-                if current % 30 == 0:
+                if current % 100 == 0:
                     btn = [[
                         InlineKeyboardButton('⚠️ Cancel', callback_data=f'index#cancel#{chat}#{lst_msg_id}#{skip}')
                     ]]
@@ -129,16 +145,12 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip):
                     unsupported += 1
                     continue
                 media.caption = message.caption
-                file_name = re.sub(r"@\w+|(_|\-|\.|\+)", " ", str(media.file_name))
-                sts = await save_file(media)
-                if sts == 'suc':
-                    total_files += 1
-                elif sts == 'dup':
-                    duplicate += 1
-                elif sts == 'err':
-                    errors += 1
+                pending_media.append(media)
+                if len(pending_media) >= 50:
+                    await flush_pending()
         except Exception as e:
             await msg.reply(f"❌ <b>Index Canceled Due to Error!</b>\n\n<blockquote>⚠️ Details: <code>{e}</code></blockquote>")
+            await flush_pending()
         else:
             time_taken = get_readable_time(time.time()-start_time)
             await msg.edit(f"🎉 <b>Successfully Saved <code>{total_files}</code> Files to Database!</b>\n\n<blockquote>⏱️ <b>Time Taken:</b> {time_taken}\n⏩ <b>Duplicate Files Skipped:</b> <code>{duplicate}</code>\n🗑️ <b>Deleted Messages Skipped:</b> <code>{deleted}</code>\n💬 <b>Non-Media Skipped:</b> <code>{no_media + unsupported}</code>\n📂 <b>Unsupported Media:</b> <code>{unsupported}</code>\n❌ <b>Errors Occurred:</b> <code>{errors}</code>\n⚠️ <b>Bad Files Ignored:</b> <code>{badfiles}</code></blockquote>")
