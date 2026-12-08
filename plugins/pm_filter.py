@@ -209,8 +209,7 @@ async def pm_search(client, message):
             InlineKeyboardButton('🤑 Buy Premium', url=f"https://t.me/{temp.U_NAME}?start=premium")
             ]]
         reply_markup=InlineKeyboardMarkup(btn)
-        if int(total) == 0:
-        if int(total) != 0:
+        if total:
             await message.reply_text(f'<b><i>🤗 total <code>{total}</code> results found in this group 👇</i></b>\n\nor buy premium subscription', reply_markup=reply_markup)
 
             
@@ -227,8 +226,7 @@ async def group_search(client, message):
         if SUPPORT_GROUP and message.chat.id == SUPPORT_GROUP:
             files = await get_search_results(message.text)
             await log_search_event(client, message, "SEARCH")
-            if not files:
-                if files:
+            if files:
                 btn = [[
                     InlineKeyboardButton("📍 Here", url=FILMS_LINK)
                 ]]
