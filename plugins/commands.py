@@ -478,7 +478,7 @@ async def set_video_cover(bot, message):
         return await message.reply('❌ <b>Invalid Media!</b>\n\n<blockquote>Please reply to a valid photo or PNG/JPG image.</blockquote>')
     text = await message.reply_text(text="🔄 Processing....")   
     path = await reply_to_message.download()  
-    response = upload_image(path)
+    response = await upload_image(path)
     if not response:
         await text.edit_text(text="❌ <b>Upload Failed!</b>\n\n<blockquote>Could not upload image to as video cover. Please try again.</blockquote>")
         return    
