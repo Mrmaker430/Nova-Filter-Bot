@@ -1577,8 +1577,7 @@ async def cb_handler(client: Client, query: CallbackQuery):
         await query.message.edit("🗑️ <b>Deleting matching files from database...</b>")
         deleted = await delete_files(query_)
         await query.message.edit(f"✅ <b>Database Cleaned!</b>\n\nSuccessfully deleted <code>{deleted}</code> files matching query: <code>{query_}</code>.")
-")
-     
+
     elif query.data.startswith("send_all"):
         ident, key, req = query.data.split("#")
         if int(req) != query.from_user.id:
