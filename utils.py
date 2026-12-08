@@ -680,6 +680,49 @@ async def generate_poster_image(data, channel_handle=None):
         _render_poster_canvas, data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle
     )
 
+FILE_COVER_CACHE = {}
+
+async def get_file_cover(file_name):
+    """Create and cache a TMDb composite cover URL for a video file."""
+    try:
+        import PTN
+        parsed = PTN.parse(str(file_name or ""))
+        title = (parsed.get("title") or "").strip()
+        year = parsed.get("year")
+        if not title:
+            return None
+
+        cache_key = f"{title.lower()}:{year or ''}"
+        if cache_key in FILE_COVER_CACHE:
+            return FILE_COVER_CACHE[cache_key]
+
+        query = f"{title} {year}" if year else title
+        data = await get_poster(query)
+        if not data:
+            return None
+
+        image_path = await generate_poster_image(data)
+        if not image_path:
+            return None
+
+        try:
+            cover_url = await upload_image(image_path)
+        finally:
+            try:
+                if os.path.exists(image_path):
+                    os.remove(image_path)
+            except Exception:
+                pass
+
+        if cover_url:
+            FILE_COVER_CACHE[cache_key] = cover_url
+        return cover_url
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning("Could not create generated video cover for %s: %s", file_name, e)
+        return None
+
+
 async def is_check_admin(bot, chat_id, user_id):
     try:
         member = await bot.get_chat_member(chat_id, user_id)
