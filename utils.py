@@ -1,13 +1,13 @@
 from pyrogram.errors import UserNotParticipant, FloodWait
 from info import FORCE_SUB_CHANNELS, LONG_IMDB_DESCRIPTION, ADMINS, IS_PREMIUM, TIME_ZONE, TMDB_API_KEY, USE_CAPTION_FILTER, UPDATES_SEND_CHANNEL, FILMS_LINK, REQUEST_FORCE_SUB_CHANNEL
-import asyncio
+import asyncio, os, io, tempfile
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 from pyrogram import enums
 import re
 from datetime import datetime
 from database.users_chats_db import db
 from shortzy import Shortzy
-import requests, pytz
+import aiohttp, pytz
 from Script import script
 
 
@@ -29,6 +29,129 @@ class temp(object):
     PREMIUM = {}
 
 
+WIKIDATA_ENDPOINT = "https://query.wikidata.org/sparql"
+COMMONS_API_ENDPOINT = "https://commons.wikimedia.org/w/api.php"
+WIKIDATA_HEADERS = {
+    "User-Agent": "NovaFilterBot/2.0 (contact@example.com)"
+}
+
+
+async def query_wikidata(sparql_query, timeout_seconds=15):
+    """Send SPARQL query to Wikidata asynchronously."""
+    params = {"query": sparql_query, "format": "json"}
+    try:
+        timeout = aiohttp.ClientTimeout(total=timeout_seconds)
+        async with aiohttp.ClientSession(timeout=timeout, headers=WIKIDATA_HEADERS) as session:
+            async with session.get(WIKIDATA_ENDPOINT, params=params) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning(f"Error querying Wikidata: {e}")
+    return None
+
+
+async def get_image_url_from_commons(filename_or_url, width=400, timeout_seconds=15):
+    """
+    Use Wikimedia Commons API to convert a filename or Wikimedia Commons file URL
+    to a direct thumbnail/poster URL.
+    """
+    if not filename_or_url:
+        return None
+
+    filename = filename_or_url.strip()
+    if "/" in filename:
+        filename = filename.split("/")[-1]
+
+    import urllib.parse
+    filename = urllib.parse.unquote(filename)
+    if filename.lower().startswith("file:"):
+        filename = filename[5:]
+
+    title = f"File:{filename}"
+    params = {
+        "action": "query",
+        "titles": title,
+        "prop": "imageinfo",
+        "iiprop": "url",
+        "iiurlwidth": width,
+        "format": "json"
+    }
+    try:
+        timeout = aiohttp.ClientTimeout(total=timeout_seconds)
+        async with aiohttp.ClientSession(timeout=timeout, headers=WIKIDATA_HEADERS) as session:
+            async with session.get(COMMONS_API_ENDPOINT, params=params) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    pages = data.get("query", {}).get("pages", {})
+                    for page in pages.values():
+                        imageinfo = page.get("imageinfo", [])
+                        if imageinfo:
+                            return imageinfo[0].get("thumburl") or imageinfo[0].get("url")
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning(f"Error fetching image for {filename}: {e}")
+    return None
+
+
+async def search_bengali_films_wikidata(title_filter=None, year=None, with_posters=True):
+    """
+    Search for Bengali films using Wikidata SPARQL and Commons API.
+    Returns a list of matching films with metadata.
+    """
+    query = """
+    SELECT DISTINCT ?film ?filmLabel ?year ?imdbId ?image WHERE {
+      ?film wdt:P31 wd:Q11424 .          # instance of: film
+      ?film wdt:P364 wd:Q9610 .          # original language: Bengali
+      OPTIONAL { ?film wdt:P577 ?date . BIND(YEAR(?date) AS ?year) }
+      OPTIONAL { ?film wdt:P345 ?imdbId . }
+      OPTIONAL { ?film wdt:P18 ?image . } # P18: image (poster/related image)
+      SERVICE wikibase:label { bd:serviceParam wikibase:language "en,bn". }
+    }
+    ORDER BY ?year
+    """
+    results = await query_wikidata(query)
+    if not results:
+        return []
+
+    films = []
+    bindings = results.get('results', {}).get('bindings', [])
+    for binding in bindings:
+        film_title = binding.get('filmLabel', {}).get('value', 'Unknown')
+        film_year = binding.get('year', {}).get('value')
+
+        if title_filter and title_filter.lower() not in film_title.lower():
+            continue
+        if year and film_year and str(year) != str(film_year):
+            continue
+
+        image_filename = binding.get('image', {}).get('value')
+        poster_url = None
+        if with_posters and image_filename:
+            poster_url = await get_image_url_from_commons(image_filename)
+
+        films.append({
+            'title': film_title,
+            'year': film_year or "N/A",
+            'imdb_id': binding.get('imdbId', {}).get('value', 'N/A'),
+            'wikidata_url': binding.get('film', {}).get('value', ''),
+            'image_filename': image_filename,
+            'poster_url': poster_url
+        })
+    return films
+
+
+SMALL_CAPS_TRANS = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ"
+)
+
+def to_small_caps(text: str) -> str:
+    if not text:
+        return ""
+    return str(text).translate(SMALL_CAPS_TRANS)
+
+
 def get_plan_name(days):
     plan_names = {
         7: "1 Week",
@@ -46,6 +169,8 @@ def get_plan_name(days):
 
 
 async def send_update(title, year):
+    if not await db.get_movie_update():
+        return
     if not UPDATES_SEND_CHANNEL:
         return
     btn = [[
@@ -72,8 +197,17 @@ async def send_update(title, year):
         countries=data['countries']
     )
     
-    if data.get('poster'):
-        await temp.BOT.send_photo(chat_id=UPDATES_SEND_CHANNEL, photo=data.get('poster'), caption=caption, reply_markup=InlineKeyboardMarkup(btn))
+    poster_path = await generate_poster_image(data)
+    photo = poster_path if poster_path else data.get('poster')
+    if photo:
+        try:
+            await temp.BOT.send_photo(chat_id=UPDATES_SEND_CHANNEL, photo=photo, caption=caption, reply_markup=InlineKeyboardMarkup(btn))
+        finally:
+            if poster_path and os.path.exists(poster_path):
+                try:
+                    os.remove(poster_path)
+                except Exception:
+                    pass
     else:
         await temp.BOT.send_message(chat_id=UPDATES_SEND_CHANNEL, text=caption, reply_markup=InlineKeyboardMarkup(btn), link_preview_options=LinkPreviewOptions(is_disabled=True))
 
@@ -94,139 +228,457 @@ async def is_subscribed(bot, query):
     fsub_channels = fsub if fsub else FORCE_SUB_CHANNELS
     if fsub_channels:
         for id in fsub_channels.split(' '):
-            chat = await bot.get_chat(int(id))
+            if not id.strip():
+                continue
             try:
-                await bot.get_chat_member(int(id), query.from_user.id)
-            except UserNotParticipant:
-                btn.append(
-                    [InlineKeyboardButton(f'📢 Join : {chat.title}', url=chat.invite_link)]
-                )
-    req_fsub = await db.get_req_fsub()
-    req_fsub_channel = req_fsub if req_fsub else REQUEST_FORCE_SUB_CHANNEL
-    if req_fsub_channel:
-        for id in req_fsub_channel.split(' '):
-            if not await db.find_join_req(query.from_user.id, int(id)):
                 chat = await bot.get_chat(int(id))
                 try:
                     await bot.get_chat_member(int(id), query.from_user.id)
                 except UserNotParticipant:
-                    url = await bot.create_chat_invite_link(int(id), creates_join_request=True)
+                    invite_link = chat.invite_link or f"https://t.me/c/{str(id).replace('-100', '')}"
                     btn.append(
-                        [InlineKeyboardButton(f'✨ Request : {chat.title}', url=url.invite_link)]
+                        [InlineKeyboardButton(f'📢 Join : {chat.title}', url=invite_link)]
                     )
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).error(f"Error checking fsub for channel {id}: {e}")
+
+    req_fsub = await db.get_req_fsub()
+    req_fsub_channel = req_fsub if req_fsub else REQUEST_FORCE_SUB_CHANNEL
+    if req_fsub_channel:
+        for id in req_fsub_channel.split(' '):
+            if not id.strip():
+                continue
+            try:
+                if not await db.find_join_req(query.from_user.id, int(id)):
+                    chat = await bot.get_chat(int(id))
+                    try:
+                        await bot.get_chat_member(int(id), query.from_user.id)
+                    except UserNotParticipant:
+                        url = await bot.create_chat_invite_link(int(id), creates_join_request=True)
+                        btn.append(
+                            [InlineKeyboardButton(f'✨ Request : {chat.title}', url=url.invite_link)]
+                        )
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).error(f"Error checking req_fsub for channel {id}: {e}")
     return btn
 
 
-def upload_image(file_path):
-    with open(file_path, 'rb') as f:
-        files = {'files[]': f}
-        response = requests.post("https://uguu.se/upload", files=files)
-
-    if response.status_code == 200:
-        try:
-            data = response.json()
-            return data['files'][0]['url'].replace('\\/', '/')
-        except Exception as e:
-            return None
-    else:
-        return None
-
+async def upload_image(file_path):
+    try:
+        timeout = aiohttp.ClientTimeout(total=10)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            with open(file_path, 'rb') as f:
+                data = aiohttp.FormData()
+                data.add_field('files[]', f)
+                async with session.post("https://uguu.se/upload", data=data) as response:
+                    if response.status == 200:
+                        res_json = await response.json()
+                        return res_json['files'][0]['url'].replace('\\/', '/')
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"Error uploading image: {e}")
+    return None
 
 
 async def get_poster(query):
-    if not TMDB_API_KEY:
-        return None
-    TMDB_BASE = "https://api.themoviedb.org/3"
-
     query = query.strip()
     
     import PTN
-    
     parsed = PTN.parse(query)
     title = parsed.get("title", query)
     year = parsed.get("year", None)
 
-    url = f"{TMDB_BASE}/search/multi"
-    params = {
-        "api_key": TMDB_API_KEY,
-        "query": title
-    }
+    # 1. Try TMDB if API key is present
+    if TMDB_API_KEY:
+        TMDB_BASE = "https://api.themoviedb.org/3"
+        timeout = aiohttp.ClientTimeout(total=10)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            url = f"{TMDB_BASE}/search/multi"
+            params = {
+                "api_key": TMDB_API_KEY,
+                "query": title
+            }
+            res = None
+            try:
+                async with session.get(url, params=params) as resp:
+                    if resp.status == 200:
+                        res = await resp.json()
+            except Exception:
+                res = None
 
-    res = requests.get(url, params=params).json()
+            results = [
+                r for r in (res.get("results", []) if res else [])
+                if r.get("media_type") in ["movie", "tv"]
+            ]
 
-    results = [
-        r for r in res.get("results", [])
-        if r.get("media_type") in ["movie", "tv"]
-    ]
+            if results:
+                if year:
+                    filtered = []
+                    for r in results:
+                        release = r.get("release_date") or r.get("first_air_date")
+                        if release and release.startswith(str(year)):
+                            filtered.append(r)
+                    if filtered:
+                        results = filtered
 
-    if not results:
+                data = results[0]
+                tmdb_id = data["id"]
+                media_type = data["media_type"]
+
+                full_data = None
+                try:
+                    async with session.get(
+                        f"{TMDB_BASE}/{media_type}/{tmdb_id}",
+                        params={"api_key": TMDB_API_KEY}
+                    ) as resp:
+                        if resp.status == 200:
+                            full_data = await resp.json()
+                except Exception:
+                    full_data = None
+
+                if full_data:
+                    data = full_data
+                    credits = {}
+                    try:
+                        async with session.get(
+                            f"{TMDB_BASE}/{media_type}/{tmdb_id}/credits",
+                            params={"api_key": TMDB_API_KEY}
+                        ) as resp:
+                            if resp.status == 200:
+                                credits = await resp.json()
+                    except Exception:
+                        credits = {}
+                    crew = credits.get("crew", [])
+                    if media_type == "tv":
+                        creators = data.get("created_by", [])
+                        director = ", ".join(person.get("name", "") for person in creators[:3] if person.get("name"))
+                    else:
+                        directors = [person.get("name", "") for person in crew if person.get("job") == "Director"]
+                        director = ", ".join(directors[:3])
+                    actors = ", ".join(person.get("name", "") for person in credits.get("cast", [])[:7] if person.get("name"))
+                    movie_title = data.get("title") or data.get("name")
+                    poster = f"https://image.tmdb.org/t/p/original{data['poster_path']}" if data.get("poster_path") else None
+                    backdrop = f"https://image.tmdb.org/t/p/w1280{data['backdrop_path']}" if data.get("backdrop_path") else None
+                    logo = None
+                    try:
+                        async with session.get(
+                            f"{TMDB_BASE}/{media_type}/{tmdb_id}/images",
+                            params={"api_key": TMDB_API_KEY, "include_image_language": "en,null"}
+                        ) as resp:
+                            if resp.status == 200:
+                                img_res = await resp.json()
+                                logos = img_res.get("logos", [])
+                                if logos:
+                                    en_logos = [l for l in logos if l.get("iso_639_1") == "en"]
+                                    selected_logo = en_logos[0] if en_logos else logos[0]
+                                    if selected_logo.get("file_path"):
+                                        logo = f"https://image.tmdb.org/t/p/w500{selected_logo['file_path']}"
+                    except Exception as e:
+                        import logging
+                        logging.getLogger(__name__).error(f"Error fetching tmdb logo: {e}")
+
+                    release_date = data.get("release_date") or data.get("first_air_date") or "N/A"
+                    genres_list = data.get("genres", [])
+                    genres = ", ".join([f"#{g['name'].title().replace(' ', '').replace('-', '')}" for g in genres_list]) if genres_list else "N/A"
+
+                    if media_type == "movie":
+                        runtime_val = data.get("runtime")
+                    else:
+                        ep_rt = data.get("episode_run_time")
+                        runtime_val = ep_rt[0] if ep_rt else None
+                    runtime = f"{runtime_val} min" if runtime_val else "N/A"
+
+                    plot = data.get("overview")
+                    plot = plot if LONG_IMDB_DESCRIPTION else (str(plot)[:200] if plot else "N/A")
+                    rating = data.get("vote_average") or "N/A"
+                    votes = data.get("vote_count") or "N/A"
+
+                    langs_list = data.get("spoken_languages", [])
+                    languages = ", ".join([f"#{l['english_name'].title().replace(' ', '').replace('-', '')}" for l in langs_list]) if langs_list else "N/A"
+
+                    countries_list = data.get("production_countries", [])
+                    countries = ", ".join([f"#{c['name'].title().replace(' ', '').replace('-', '')}" for c in countries_list]) if countries_list else "N/A"
+
+                    return {
+                        "title": movie_title,
+                        "tmdb_id": tmdb_id,
+                        "kind": media_type,
+                        "seasons": data.get("number_of_seasons") if media_type == "tv" else None,
+                        "episodes": data.get("number_of_episodes") if media_type == "tv" else None,
+                        "languages": languages,
+                        "countries": countries,
+                        "release_date": release_date,
+                        "year": release_date[:4] if release_date else None,
+                        "genres": genres,
+                        "runtime": runtime,
+                        "rating": rating,
+                        "votes": votes,
+                        "poster": poster,
+                        "backdrop": backdrop,
+                        "logo": logo,
+                        "plot": plot,
+                        "director": director or "N/A",
+                        "actors": actors or "N/A",
+                        "url": f"https://www.themoviedb.org/{media_type}/{tmdb_id}"
+                    }
+
+    # 2. Fallback to Wikidata for Bengali films if not found on TMDB
+    try:
+        bengali_results = await search_bengali_films_wikidata(title_filter=title, year=year, with_posters=True)
+        if bengali_results:
+            b_film = bengali_results[0]
+            b_year = b_film.get("year")
+            imdb_id = b_film.get("imdb_id")
+            release_date = str(b_year) if b_year and b_year != "N/A" else "N/A"
+            film_url = f"https://www.imdb.com/title/{imdb_id}" if imdb_id and imdb_id != "N/A" else (b_film.get("wikidata_url") or "")
+            return {
+                "title": b_film.get("title") or title,
+                "tmdb_id": imdb_id if imdb_id and imdb_id != "N/A" else "N/A",
+                "kind": "movie",
+                "languages": "#Bengali",
+                "countries": "#India",
+                "release_date": release_date,
+                "year": str(b_year) if b_year and b_year != "N/A" else None,
+                "genres": "#BengaliCinema",
+                "runtime": "N/A",
+                "rating": "N/A",
+                "votes": "N/A",
+                "poster": b_film.get("poster_url"),
+                "backdrop": b_film.get("poster_url"),
+                "logo": None,
+                "plot": "N/A",
+                "url": film_url
+            }
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning(f"Error in Bengali film fallback: {e}")
+
+    return None
+
+
+def _render_poster_canvas(data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle):
+    if not data:
+        return None
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+
+        if not channel_handle:
+            channel_handle = "@cholochhitro"
+        if not channel_handle.startswith("@"):
+            channel_handle = f"@{channel_handle}"
+
+        W, H = 1920, 1080
+        canvas = Image.new("RGBA", (W, H), (15, 15, 15, 255))
+
+        # 1. Backdrop Image
+        if backdrop_bytes:
+            try:
+                bg = Image.open(io.BytesIO(backdrop_bytes)).convert("RGBA")
+                bg_ratio = bg.width / bg.height
+                target_ratio = W / H
+                if bg_ratio > target_ratio:
+                    new_w = int(H * bg_ratio)
+                    bg = bg.resize((new_w, H), Image.Resampling.LANCZOS)
+                    left = (new_w - W) // 2
+                    bg = bg.crop((left, 0, left + W, H))
+                else:
+                    new_h = int(W / bg_ratio)
+                    bg = bg.resize((W, new_h), Image.Resampling.LANCZOS)
+                    top = (new_h - H) // 2
+                    bg = bg.crop((0, top, W, top + H))
+                canvas.paste(bg, (0, 0))
+            except Exception:
+                pass
+
+        # 2. Mini Poster (Bottom Left)
+        poster_w, poster_h = 330, 490
+        poster_x, poster_y = 75, H - poster_h - 75
+
+        if poster_bytes:
+            try:
+                p_img = Image.open(io.BytesIO(poster_bytes)).convert("RGBA")
+                p_img = p_img.resize((poster_w, poster_h), Image.Resampling.LANCZOS)
+
+                radius = 28
+                mask = Image.new("L", (poster_w, poster_h), 0)
+                draw_m = ImageDraw.Draw(mask)
+                draw_m.rounded_rectangle([(0, 0), (poster_w, poster_h)], radius=radius, fill=255)
+
+                border_img = Image.new("RGBA", (poster_w + 8, poster_h + 8), (255, 255, 255, 230))
+                b_mask = Image.new("L", (poster_w + 8, poster_h + 8), 0)
+                draw_bm = ImageDraw.Draw(b_mask)
+                draw_bm.rounded_rectangle([(0, 0), (poster_w + 8, poster_h + 8)], radius=radius + 4, fill=255)
+
+                canvas.paste(border_img, (poster_x - 4, poster_y - 4), b_mask)
+                canvas.paste(p_img, (poster_x, poster_y), mask)
+            except Exception:
+                pass
+
+        content_x = poster_x + poster_w + 55
+        content_max_w = W - content_x - 80
+
+        # 3. Logo Title
+        logo_placed = False
+        logo_y = poster_y + 10
+        logo_max_h = 160
+
+        if logo_bytes:
+            try:
+                l_img = Image.open(io.BytesIO(logo_bytes)).convert("RGBA")
+                l_w, l_h = l_img.size
+                scale = min(content_max_w / l_w, logo_max_h / l_h)
+                new_lw = int(l_w * scale)
+                new_lh = int(l_h * scale)
+                l_img = l_img.resize((new_lw, new_lh), Image.Resampling.LANCZOS)
+
+                canvas.paste(l_img, (content_x, logo_y), l_img)
+                logo_placed = True
+                badge_y = logo_y + new_lh + 35
+            except Exception:
+                pass
+
+        # Fonts
+        font_bold_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        try:
+            b_font = ImageFont.truetype(font_bold_path, 24)
+            plot_font = ImageFont.truetype(font_bold_path, 28)
+            title_font = ImageFont.truetype(font_bold_path, 68)
+        except Exception:
+            b_font = ImageFont.load_default()
+            plot_font = ImageFont.load_default()
+            title_font = ImageFont.load_default()
+
+        if not logo_placed:
+            draw = ImageDraw.Draw(canvas)
+            title_text = str(data.get('title', '')).upper()
+            draw.text((content_x, logo_y), title_text, font=title_font, fill=(255, 255, 255, 255))
+            badge_y = logo_y + 90
+
+        # 4. Badges / Pills Row
+        draw = ImageDraw.Draw(canvas)
+        curr_x = content_x
+        b_height = 48
+        b_radius = 12
+
+        # 4a. Rating Badge
+        rating_val = str(data.get('rating', 'N/A'))
+        if rating_val != 'N/A':
+            try:
+                rating_val = str(round(float(rating_val), 1))
+            except Exception:
+                pass
+        star_txt = f"★ {rating_val}"
+        star_bbox = b_font.getbbox(star_txt)
+        star_w = star_bbox[2] - star_bbox[0] + 30
+        draw.rounded_rectangle([(curr_x, badge_y), (curr_x + star_w, badge_y + b_height)], radius=b_radius, fill=(30, 30, 30, 230))
+        draw.text((curr_x + 15, badge_y + 10), "★", font=b_font, fill=(255, 193, 7, 255))
+        draw.text((curr_x + 42, badge_y + 10), rating_val, font=b_font, fill=(255, 255, 255, 255))
+        curr_x += star_w + 18
+
+        # 4b. IMDb Badge
+        imdb_txt = "IMDb"
+        imdb_bbox = b_font.getbbox(imdb_txt)
+        imdb_w = imdb_bbox[2] - imdb_bbox[0] + 30
+        draw.rounded_rectangle([(curr_x, badge_y), (curr_x + imdb_w, badge_y + b_height)], radius=b_radius, fill=(226, 182, 22, 255))
+        draw.text((curr_x + 15, badge_y + 10), imdb_txt, font=b_font, fill=(0, 0, 0, 255))
+        curr_x += imdb_w + 18
+
+        # 4c. Year Badge
+        year_val = str(data.get('year', '') or '')
+        if year_val:
+            year_bbox = b_font.getbbox(year_val)
+            year_w = year_bbox[2] - year_bbox[0] + 30
+            draw.rounded_rectangle([(curr_x, badge_y), (curr_x + year_w, badge_y + b_height)], radius=b_radius, fill=(229, 9, 20, 255))
+            draw.text((curr_x + 15, badge_y + 10), year_val, font=b_font, fill=(255, 255, 255, 255))
+            curr_x += year_w + 18
+
+        # 4d. Genre Badge
+        genres_raw = data.get('genres', '')
+        first_genre = 'DRAMA'
+        if '#' in str(genres_raw):
+            first_genre = str(genres_raw).split('#')[1].split(',')[0].strip().upper()
+        elif genres_raw and genres_raw != 'N/A':
+            first_genre = str(genres_raw).split(',')[0].strip().upper()
+        genre_bbox = b_font.getbbox(first_genre)
+        genre_w = genre_bbox[2] - genre_bbox[0] + 30
+        draw.rounded_rectangle([(curr_x, badge_y), (curr_x + genre_w, badge_y + b_height)], radius=b_radius, fill=(230, 81, 0, 255))
+        draw.text((curr_x + 15, badge_y + 10), first_genre, font=b_font, fill=(255, 255, 255, 255))
+        curr_x += genre_w + 18
+
+        # 4e. Channel Badge
+        chn_txt = f"✈ {channel_handle}"
+        chn_bbox = b_font.getbbox(chn_txt)
+        chn_w = chn_bbox[2] - chn_bbox[0] + 30
+        draw.rounded_rectangle([(curr_x, badge_y), (curr_x + chn_w, badge_y + b_height)], radius=b_radius, fill=(0, 136, 204, 255))
+        draw.text((curr_x + 15, badge_y + 10), chn_txt, font=b_font, fill=(255, 255, 255, 255))
+
+        # 5. Plot / Overview
+        plot_y = badge_y + b_height + 30
+        plot_text = str(data.get('plot', '') or '')
+        if plot_text and plot_text != 'N/A':
+            words = plot_text.split()
+            lines = []
+            curr_line = ""
+            for w in words:
+                test_line = f"{curr_line} {w}".strip()
+                test_w = plot_font.getbbox(test_line)[2] - plot_font.getbbox(test_line)[0]
+                if test_w <= content_max_w:
+                    curr_line = test_line
+                else:
+                    lines.append(curr_line)
+                    curr_line = w
+                    if len(lines) >= 2:
+                        break
+            if curr_line and len(lines) < 3:
+                if len(lines) == 2 and len(words) > len(" ".join(lines).split()):
+                    lines.append(curr_line + "...")
+                else:
+                    lines.append(curr_line)
+
+            line_y = plot_y
+            for l in lines[:3]:
+                draw.text((content_x, line_y), l, font=plot_font, fill=(240, 240, 240, 240))
+                line_y += 42
+
+        # Save to temporary file
+        temp_file = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
+        output_path = temp_file.name
+        temp_file.close()
+
+        rgb_canvas = canvas.convert("RGB")
+        rgb_canvas.save(output_path, quality=95)
+        return output_path
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"Error generating poster image: {e}")
         return None
 
-    if year:
-        filtered = []
-        for r in results:
-            release = r.get("release_date") or r.get("first_air_date")
-            if release and release.startswith(str(year)):
-                filtered.append(r)
 
-        if filtered:
-            results = filtered
+async def generate_poster_image(data, channel_handle=None):
+    if not data:
+        return None
+    async def _fetch_bytes(session, url):
+        if not url:
+            return None
+        try:
+            async with session.get(url) as resp:
+                if resp.status == 200:
+                    return await resp.read()
+        except Exception:
+            pass
+        return None
 
-    data = results[0]
-    tmdb_id = data["id"]
-    media_type = data["media_type"]
+    timeout = aiohttp.ClientTimeout(total=8)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        backdrop_bytes = await _fetch_bytes(session, data.get('backdrop'))
+        poster_bytes = await _fetch_bytes(session, data.get('poster'))
+        logo_bytes = await _fetch_bytes(session, data.get('logo'))
 
-    data = requests.get(
-        f"{TMDB_BASE}/{media_type}/{tmdb_id}",
-        params={"api_key": TMDB_API_KEY}
-    ).json()
-
-    title = data.get("title") or data.get("name")
-
-    poster = None
-    if data.get("poster_path"):
-        poster = f"https://image.tmdb.org/t/p/original{data['poster_path']}"
-
-    release_date = data.get("release_date") or data.get("first_air_date") or "N/A"
-
-    genres_list = data.get("genres", [])
-    genres = ", ".join([f"#{g['name'].title().replace(' ', '').replace('-', '')}" for g in genres_list]) if genres_list else "N/A"
-
-    if media_type == "movie":
-        runtime_val = data.get("runtime")
-    else:
-        ep_rt = data.get("episode_run_time")
-        runtime_val = ep_rt[0] if ep_rt else None
-    runtime = f"{runtime_val} min" if runtime_val else "N/A"
-
-    plot = data.get("overview")
-    plot = plot if LONG_IMDB_DESCRIPTION else (str(plot)[:200] if plot else "N/A")
-
-    rating = data.get("vote_average") or "N/A"
-    votes = data.get("vote_count") or "N/A"
-
-    langs_list = data.get("spoken_languages", [])
-    languages = ", ".join([f"#{l['english_name'].title().replace(' ', '').replace('-', '')}" for l in langs_list]) if langs_list else "N/A"
-
-    countries_list = data.get("production_countries", [])
-    countries = ", ".join([f"#{c['name'].title().replace(' ', '').replace('-', '')}" for c in countries_list]) if countries_list else "N/A"
-
-    return {
-        "title": title,
-        "tmdb_id": tmdb_id,
-        "kind": media_type,
-        "languages": languages,
-        "countries": countries,
-        "release_date": release_date,
-        "year": release_date[:4] if release_date else None,
-        "genres": genres,
-        "runtime": runtime,
-        "rating": rating,
-        "votes": votes,
-        "poster": poster,
-        "plot": plot,
-        "url": f"https://www.themoviedb.org/{media_type}/{tmdb_id}"
-    }
+    return await asyncio.to_thread(
+        _render_poster_canvas, data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle
+    )
 
 async def is_check_admin(bot, chat_id, user_id):
     try:
@@ -253,10 +705,10 @@ async def update_verify_status(user_id, verify_token="", is_verified=False, link
 
     
 async def is_premium(user_id, bot):
-    if not IS_PREMIUM:
-        return False
     if user_id in ADMINS:
         return True
+    if not IS_PREMIUM:
+        return False
     mp = await db.get_plan(user_id)
     if mp['premium']:
         if mp['expire'] < datetime.now():
