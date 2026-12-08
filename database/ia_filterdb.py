@@ -5,7 +5,7 @@ import base64
 from pyrogram.file_id import FileId
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import TEXT, ASCENDING
-from pymongo.errors import DuplicateKeyError, OperationFailure
+from pymongo.errors import DuplicateKeyError, OperationFailure, BulkWriteError
 from info import USE_CAPTION_FILTER, FILES_DATABASE_URL, SECOND_FILES_DATABASE_URL, DATABASE_NAME, COLLECTION_NAME, MAX_BTN, DATA_DATABASE_URL
 import PTN, asyncio
 from database.users_chats_db import data_db
@@ -108,48 +108,74 @@ async def trigger_update_if_new(title, year):
         pass
 
 
-async def save_file(media):
-    file_id = unpack_new_file_id(media.file_id)
-    file_name = re.sub(r"@\w+|(_|\-|\.|\+)", " ", str(media.file_name))
-    file_caption = re.sub(r"@\w+|(_|\-|\.|\+)", " ", str(media.caption))
-    
-    document = {
-        '_id': file_id,
-        'file_name': file_name,
-        'file_size': media.file_size,
-        'caption': file_caption
-    }
-    
-    data = PTN.parse(file_name)
-    title = data.get('title')
-    year = data.get('year')
-    
+async def _insert_file_batch(target_collection, documents):
+    """Insert a batch and return one status per document."""
+    statuses = ['suc'] * len(documents)
     try:
-        await collection.insert_one(document)
-        logger.info(f'Saved - {file_name}')
-        
-        await trigger_update_if_new(title, year)
-        return 'suc'
-        
-    except DuplicateKeyError:
-        logger.warning(f'Already Saved - {file_name}')
-        return 'dup'
-        
-    except OperationFailure:
-        if SECOND_FILES_DATABASE_URL and second_collection is not None:
-            try:
-                await second_collection.insert_one(document)
-                logger.info(f'Saved to 2nd db - {file_name}')
-                
-                await trigger_update_if_new(title, year)
-                return 'suc'
-                
-            except DuplicateKeyError:
-                logger.warning(f'Already Saved in 2nd db - {file_name}')
-                return 'dup'
+        await target_collection.insert_many(documents, ordered=False)
+    except BulkWriteError as exc:
+        for error in (exc.details or {}).get('writeErrors', []):
+            index = error.get('index')
+            if index is not None and 0 <= index < len(statuses):
+                statuses[index] = 'dup' if error.get('code') == 11000 else 'err'
+    return statuses
+
+
+async def save_files(media_items):
+    """Save multiple Telegram media records using MongoDB bulk insertion."""
+    if not media_items:
+        return []
+    documents, metadata, statuses = [], [], []
+    for media in media_items:
+        try:
+            file_id = unpack_new_file_id(media.file_id)
+            file_name = re.sub(r"@\\w+|(_|\\-|\\.|\\+)", " ", str(media.file_name or ""))
+            file_caption = re.sub(r"@\\w+|(_|\\-|\\.|\\+)", " ", str(media.caption or ""))
+            documents.append({'_id': file_id, 'file_name': file_name, 'file_size': media.file_size, 'caption': file_caption})
+            parsed = PTN.parse(file_name)
+            metadata.append((parsed.get('title'), parsed.get('year')))
+            statuses.append(None)
+        except Exception:
+            logger.exception("Could not prepare a media record for indexing")
+            documents.append(None)
+            metadata.append((None, None))
+            statuses.append('err')
+
+    valid_docs = [doc for doc in documents if doc is not None]
+    valid_indices = [i for i, doc in enumerate(documents) if doc is not None]
+    if not valid_docs:
+        return statuses
+    try:
+        inserted = await _insert_file_batch(collection, valid_docs)
+    except OperationFailure as exc:
+        if not (SECOND_FILES_DATABASE_URL and second_collection is not None):
+            logger.error("Primary database rejected batch insert: %s", exc)
+            inserted = ['err'] * len(valid_docs)
         else:
-            logger.error('Your FILES_DATABASE_URL is full, add SECOND_FILES_DATABASE_URL')
-            return 'err'
+            try:
+                inserted = await _insert_file_batch(second_collection, valid_docs)
+            except Exception:
+                logger.exception("Secondary database batch insert failed")
+                inserted = ['err'] * len(valid_docs)
+    except Exception:
+        logger.exception("Primary database batch insert failed")
+        inserted = ['err'] * len(valid_docs)
+
+    for original_index, status in zip(valid_indices, inserted):
+        statuses[original_index] = status
+        if status == 'suc':
+            title, year = metadata[original_index]
+            logger.info("Saved - %s", documents[original_index]['file_name'])
+            await trigger_update_if_new(title, year)
+        elif status == 'dup':
+            logger.info("Already Saved - %s", documents[original_index]['file_name'])
+    return statuses
+
+
+async def save_file(media):
+    """Compatibility wrapper for automatic single-message indexing."""
+    statuses = await save_files([media])
+    return statuses[0] if statuses else 'err'
 
 
 async def get_search_results(query):
