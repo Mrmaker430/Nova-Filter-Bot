@@ -197,7 +197,8 @@ async def send_update(title, year):
         countries=data['countries']
     )
     
-    poster_path = await generate_poster_image(data)
+    is_tmdb_result = str(data.get('url') or '').startswith('https://www.themoviedb.org/')
+    poster_path = await generate_poster_image(data) if is_tmdb_result else None
     photo = poster_path if poster_path else data.get('poster')
     if photo:
         try:
@@ -698,7 +699,7 @@ async def get_file_cover(file_name):
 
         query = f"{title} {year}" if year else title
         data = await get_poster(query)
-        if not data:
+        if not data or not str(data.get('url') or '').startswith('https://www.themoviedb.org/'):
             return None
 
         image_path = await generate_poster_image(data)
