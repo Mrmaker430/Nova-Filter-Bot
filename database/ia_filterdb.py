@@ -216,6 +216,18 @@ async def get_search_results(query):
     return results
 
 
+async def delete_all_files():
+    """Delete every indexed file from both configured file databases."""
+    result1 = await collection.delete_many({})
+    total_deleted = result1.deleted_count
+
+    if SECOND_FILES_DATABASE_URL and second_collection is not None:
+        result2 = await second_collection.delete_many({})
+        total_deleted += result2.deleted_count
+
+    return total_deleted
+
+
 async def delete_files(query):
     query = query.strip()
     if not query:
