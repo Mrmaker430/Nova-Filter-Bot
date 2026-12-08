@@ -6,7 +6,7 @@ import random
 from pyrogram.errors.exceptions.bad_request_400 import MediaEmpty, PhotoInvalidDimensions, WebpageMediaEmpty
 from Script import script
 from datetime import datetime, timedelta
-from info import AUTO_FILTER, PM_SEARCH, VERIFY_TUTORIAL, IS_PREMIUM, PICS, TUTORIAL, TUTORIAL_NAME, SHORTLINK_API, SHORTLINK_URL, OWNER_USERNAME, SECOND_FILES_DATABASE_URL, ADMINS, URL, MAX_BTN, BIN_CHANNEL, IS_STREAM, DELETE_TIME, FILMS_LINK, LOG_CHANNEL, SUPPORT_GROUP, SUPPORT_LINK, UPDATES_LINK, LANGUAGES, QUALITY
+from info import AUTO_FILTER, PM_SEARCH, VERIFY_TUTORIAL, IS_PREMIUM, PICS, TUTORIAL, TUTORIAL_NAME, SHORTLINK_API, SHORTLINK_URL, OWNER_USERNAME, SECOND_FILES_DATABASE_URL, ADMINS, URL, MAX_BTN, BIN_CHANNEL, IS_STREAM, DELETE_TIME, FILMS_LINK, SUPPORT_GROUP, SUPPORT_LINK, UPDATES_LINK, LANGUAGES, QUALITY
 from pyrogram.types import WebAppInfo, PreCheckoutQuery, Message, LabeledPrice, InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, InputMediaPhoto, LinkPreviewOptions
 from pyrogram import Client, filters, enums
 from utils import get_plan_name, handle_next_back, is_premium, get_size, is_subscribed, is_check_admin, get_wish, get_shortlink, get_readable_time, get_poster, get_imdb_suggestions, temp, get_settings, save_group_settings, render_list_page
@@ -14,32 +14,6 @@ from database.users_chats_db import db
 from database.ia_filterdb import delete_files, delete_all_files, db_count_documents, second_db_count_documents, get_search_results
 from plugins.commands import get_grp_stg
 from urllib.parse import quote
-from html import escape
-
-async def log_search_event(client, message, event="SEARCH", query_text=None):
-    user = message.from_user
-    if not user:
-        return
-    name = escape(user.first_name or "Unknown")
-    username = f"@{escape(user.username)}" if user.username else "—"
-    query = escape((query_text if query_text is not None else (message.text or "")).strip())
-    chat_title = escape(message.chat.title or "Private") if message.chat else "Unknown"
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    label = "❌ NO RESULTS" if event == "NO_RESULTS" else "🔎 SEARCH"
-    try:
-        await client.send_message(
-            LOG_CHANNEL,
-            f"<b>{label}</b>\n\n"
-            f"👤 <b>Name:</b> {name}\n"
-            f"🔗 <b>Username:</b> {username}\n"
-            f"🆔 <b>User ID:</b> <code>{user.id}</code>\n"
-            f"💬 <b>Chat:</b> {chat_title}\n"
-            f"🔍 <b>Query:</b> <code>{query}</code>\n"
-            f"🕒 <b>Time:</b> <code>{timestamp}</code>"
-        )
-    except Exception as e:
-        print(f"Could not send search log: {e}")
-
 
 BUTTONS = {}
 CAP = {}
@@ -194,7 +168,6 @@ async def pm_search(client, message):
     
     if not PM_SEARCH:
         return await message.reply_text('⚠️ PM search was disabled!')
-    await log_search_event(client, message, "SEARCH")
     if await is_premium(message.from_user.id, client):
         if not AUTO_FILTER:
             return await message.reply_text('⚠️ Auto filter was disabled!')
@@ -225,7 +198,6 @@ async def group_search(client, message):
             return
         if SUPPORT_GROUP and message.chat.id == SUPPORT_GROUP:
             files = await get_search_results(message.text)
-            await log_search_event(client, message, "SEARCH")
             if files:
                 btn = [[
                     InlineKeyboardButton("📍 Here", url=FILMS_LINK)
@@ -236,7 +208,6 @@ async def group_search(client, message):
         if message.text.startswith("/") or re.findall(r'https?://\S+|www\.\S+|t\.me/\S+|@\w+', message.text):
             return
 
-        await log_search_event(client, message, "SEARCH")
         s = await message.reply(f"<b><i>🔎 `{message.text}` searching...</i></b>")
         await auto_filter(client, message, s)
     else:
@@ -681,7 +652,6 @@ async def advantage_spoll_choker(bot, query):
         await auto_filter(bot, query, s, k)
     else:
         original_message = query.message.reply_to_message or query.message
-        await log_search_event(bot, original_message, "NO_RESULTS", query_text=search)
         google_search = quote(search)
         btn = [[
             InlineKeyboardButton("💡 Instructions", callback_data='instructions'),
