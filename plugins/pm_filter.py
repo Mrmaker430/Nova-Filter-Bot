@@ -1554,11 +1554,30 @@ async def cb_handler(client: Client, query: CallbackQuery):
         ]]
         await query.message.edit("💬 <b>Settings panel has been dispatched to your Private Messages!</b>", reply_markup=InlineKeyboardMarkup(btn))
 
+    elif query.data == "delete_all_confirm":
+        if not query.from_user or query.from_user.id not in ADMINS:
+            return await query.answer("⛔ Only bot admins can perform this action.", show_alert=True)
+        await query.answer("Deleting all indexed files...")
+        await query.message.edit("🗑️ <b>Deleting all files from both databases...</b>")
+        deleted = await delete_all_files()
+        await query.message.edit(
+            f"✅ <b>All Files Deleted</b>\n\n"
+            f"Successfully deleted <code>{deleted}</code> indexed files "
+            "from the configured file databases."
+        )
+
+    elif query.data == "delete_all_cancel":
+        if not query.from_user or query.from_user.id not in ADMINS:
+            return await query.answer("⛔ Only bot admins can cancel this action.", show_alert=True)
+        await query.answer("Deletion cancelled.")
+        await query.message.edit("❎ <b>Delete-all operation cancelled.</b>")
+
     elif query.data.startswith("delete"):
         _, query_ = query.data.split("_", 1)
         await query.message.edit("🗑️ <b>Deleting matching files from database...</b>")
         deleted = await delete_files(query_)
         await query.message.edit(f"✅ <b>Database Cleaned!</b>\n\nSuccessfully deleted <code>{deleted}</code> files matching query: <code>{query_}</code>.")
+")
      
     elif query.data.startswith("send_all"):
         ident, key, req = query.data.split("#")
