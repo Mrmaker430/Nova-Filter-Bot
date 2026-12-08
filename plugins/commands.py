@@ -485,27 +485,6 @@ async def delete_file(bot, message):
     await message.reply_text(f"🗑️ <b>Delete Confirmation</b>\n\nAre you sure you want to delete all files matching: <code>{query}</code> from the database?", reply_markup=InlineKeyboardMarkup(btn))
  
 
-@Client.on_message(filters.command('set_video_cover') & filters.user(ADMINS))
-async def set_video_cover(bot, message):
-    reply_to_message = message.reply_to_message
-    if not reply_to_message:
-        return await message.reply('⚠️ <b>Missing Photo Reply!</b>\n\n<blockquote>Please reply to an image to set as video cover</blockquote>')
-    file = reply_to_message.photo
-    if file is None:
-        return await message.reply('❌ <b>Invalid Media!</b>\n\n<blockquote>Please reply to a valid photo or PNG/JPG image.</blockquote>')
-    text = await message.reply_text(text="🔄 Processing....")   
-    path = await reply_to_message.download()  
-    response = await upload_image(path)
-    if not response:
-        await text.edit_text(text="❌ <b>Upload Failed!</b>\n\n<blockquote>Could not upload image to as video cover. Please try again.</blockquote>")
-        return    
-    try:
-        os.remove(path)
-    except:
-        pass
-    await db.set_video_cover(response)
-    await text.edit_text("🎉 Successfully set the video cover.")
-
 @Client.on_message(filters.command('del_video_cover') & filters.user(ADMINS))
 async def del_video_cover(bot, message):
     await db.set_video_cover(None)
