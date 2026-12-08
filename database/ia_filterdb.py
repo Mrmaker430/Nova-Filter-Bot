@@ -131,8 +131,8 @@ async def save_files(media_items):
             file_id = unpack_new_file_id(media.file_id)
             file_name = re.sub(r"@\\w+|(_|\\-|\\.|\\+)", " ", str(media.file_name or ""))
             file_caption = re.sub(r"@\\w+|(_|\\-|\\.|\\+)", " ", str(media.caption or ""))
-            documents.append({'_id': file_id, 'file_name': file_name, 'file_size': media.file_size, 'caption': file_caption})
             parsed = PTN.parse(file_name)
+            documents.append({'_id': file_id, 'file_name': file_name, 'file_size': media.file_size, 'caption': file_caption})
             metadata.append((parsed.get('title'), parsed.get('year')))
             statuses.append(None)
         except Exception:
