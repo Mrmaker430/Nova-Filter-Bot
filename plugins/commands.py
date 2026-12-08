@@ -454,6 +454,21 @@ async def connect(client, message):
             await message.reply_text("ℹ️ <b>Usage:</b> <code>/connect group_id</code>\n<i>Or simply use <code>/connect</code> directly inside your group!</i>")
 
 
+@Client.on_message(filters.command('delete_all') & filters.user(ADMINS))
+async def delete_all_command(bot, message):
+    btn = [[
+        InlineKeyboardButton("⚠️ Yes, Delete Everything", callback_data="delete_all_confirm"),
+        InlineKeyboardButton("✖️ Cancel", callback_data="delete_all_cancel")
+    ]]
+    await message.reply_text(
+        "🚨 <b>Delete All Files Confirmation</b>\n\n"
+        "This will permanently delete <b>every indexed file</b> from both the primary "
+        "and secondary file databases. This action cannot be undone.\n\n"
+        "Are you absolutely sure?",
+        reply_markup=InlineKeyboardMarkup(btn)
+    )
+
+
 @Client.on_message(filters.command('delete') & filters.user(ADMINS))
 async def delete_file(bot, message):
 
