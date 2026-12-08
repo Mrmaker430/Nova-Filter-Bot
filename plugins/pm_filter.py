@@ -16,13 +16,13 @@ from plugins.commands import get_grp_stg
 from urllib.parse import quote
 from html import escape
 
-async def log_search_event(client, message, event="SEARCH"):
+async def log_search_event(client, message, event="SEARCH", query_text=None):
     user = message.from_user
     if not user:
         return
     name = escape(user.first_name or "Unknown")
     username = f"@{escape(user.username)}" if user.username else "—"
-    query = escape((message.text or "").strip())
+    query = escape((query_text if query_text is not None else (message.text or "")).strip())
     chat_title = escape(message.chat.title or "Private") if message.chat else "Unknown"
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     label = "❌ NO RESULTS" if event == "NO_RESULTS" else "🔎 SEARCH"
@@ -210,7 +210,6 @@ async def pm_search(client, message):
             ]]
         reply_markup=InlineKeyboardMarkup(btn)
         if int(total) == 0:
-            await log_search_event(client, message, "NO_RESULTS")
         if int(total) != 0:
             await message.reply_text(f'<b><i>🤗 total <code>{total}</code> results found in this group 👇</i></b>\n\nor buy premium subscription', reply_markup=reply_markup)
 
@@ -229,8 +228,7 @@ async def group_search(client, message):
             files = await get_search_results(message.text)
             await log_search_event(client, message, "SEARCH")
             if not files:
-                await log_search_event(client, message, "NO_RESULTS")
-            if files:
+                if files:
                 btn = [[
                     InlineKeyboardButton("📍 Here", url=FILMS_LINK)
                 ]]
@@ -684,6 +682,8 @@ async def advantage_spoll_choker(bot, query):
         k = (search, files)
         await auto_filter(bot, query, s, k)
     else:
+        original_message = query.message.reply_to_message or query.message
+        await log_search_event(bot, original_message, "NO_RESULTS", query_text=search)
         google_search = quote(search)
         btn = [[
             InlineKeyboardButton("💡 Instructions", callback_data='instructions'),
@@ -1669,7 +1669,6 @@ async def auto_filter(client, msg, s, spoll=False):
             files = await get_search_results(search)
             QUERY_CACHE[cache_key] = files
         if not files:
-            await log_search_event(client, message, "NO_RESULTS")
             if settings["spell_check"]:
                 await advantage_spell_chok(message, s)
             else:
