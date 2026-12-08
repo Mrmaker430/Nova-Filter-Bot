@@ -1,5 +1,5 @@
 from pyrogram.errors import UserNotParticipant, FloodWait
-from info import FORCE_SUB_CHANNELS, LONG_IMDB_DESCRIPTION, ADMINS, IS_PREMIUM, TIME_ZONE, TMDB_API_KEY, USE_CAPTION_FILTER, UPDATES_SEND_CHANNEL, FILMS_LINK, REQUEST_FORCE_SUB_CHANNEL
+from info import FORCE_SUB_CHANNELS, LONG_IMDB_DESCRIPTION, ADMINS, IS_PREMIUM, TIME_ZONE, TMDB_API_KEY, USE_CAPTION_FILTER, UPDATES_SEND_CHANNEL, FILMS_LINK, REQUEST_FORCE_SUB_CHANNEL, BIN_CHANNEL
 import asyncio, os, io, tempfile
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 from pyrogram import enums
@@ -267,20 +267,26 @@ async def is_subscribed(bot, query):
 
 
 async def upload_image(file_path):
+    """Upload an image to the bot's Telegram media channel and return its reusable file_id."""
     try:
-        timeout = aiohttp.ClientTimeout(total=10)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            with open(file_path, 'rb') as f:
-                data = aiohttp.FormData()
-                data.add_field('files[]', f)
-                async with session.post("https://uguu.se/upload", data=data) as response:
-                    if response.status == 200:
-                        res_json = await response.json()
-                        return res_json['files'][0]['url'].replace('\\/', '/')
+        if not temp.BOT:
+            raise RuntimeError("Bot client is not initialized")
+        message = await temp.BOT.send_photo(
+            chat_id=BIN_CHANNEL,
+            photo=file_path,
+            caption="Generated image asset"
+        )
+        photo = message.photo[-1]
+        file_id = photo.file_id
+        try:
+            await message.delete()
+        except Exception:
+            pass
+        return file_id
     except Exception as e:
         import logging
-        logging.getLogger(__name__).error(f"Error uploading image: {e}")
-    return None
+        logging.getLogger(__name__).error("Error uploading image to Telegram media channel: %s", e)
+        return None
 
 
 async def get_poster(query):
