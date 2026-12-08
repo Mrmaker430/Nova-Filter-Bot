@@ -687,21 +687,22 @@ async def generate_poster_image(data, channel_handle=None):
         _render_poster_canvas, data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle
     )
 
-FILE_COVER_CACHE = {}
-
 async def get_file_cover(file_name):
-    """Create and cache a TMDb composite cover URL for a video file."""
+    """Generate a Telegram-compatible local JPEG thumbnail from TMDb artwork.
+
+    The returned temporary path is passed directly to send_video(thumb=...);
+    it is never uploaded to BIN_CHANNEL or LOG_CHANNEL.
+    """
+    image_path = None
     try:
         import PTN
+        from PIL import Image
+
         parsed = PTN.parse(str(file_name or ""))
         title = (parsed.get("title") or "").strip()
         year = parsed.get("year")
         if not title:
             return None
-
-        cache_key = f"{title.lower()}:{year or ''}"
-        if cache_key in FILE_COVER_CACHE:
-            return FILE_COVER_CACHE[cache_key]
 
         query = f"{title} {year}" if year else title
         data = await get_poster(query)
@@ -712,22 +713,40 @@ async def get_file_cover(file_name):
         if not image_path:
             return None
 
+        thumb_file = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
+        thumb_path = thumb_file.name
+        thumb_file.close()
         try:
-            cover_url = await upload_image(image_path)
-        finally:
+            with Image.open(image_path) as source:
+                source = source.convert("RGB")
+                source.thumbnail((320, 320), Image.Resampling.LANCZOS)
+                quality = 85
+                while quality >= 45:
+                    source.save(thumb_path, format="JPEG", quality=quality, optimize=True)
+                    if os.path.getsize(thumb_path) <= 190 * 1024:
+                        break
+                    quality -= 10
+            if os.path.getsize(thumb_path) > 200 * 1024:
+                os.remove(thumb_path)
+                return None
+            return thumb_path
+        except Exception:
+            try:
+                os.remove(thumb_path)
+            except Exception:
+                pass
+            raise
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning("Could not create generated video cover for %s: %s", file_name, e)
+        return None
+    finally:
+        if image_path:
             try:
                 if os.path.exists(image_path):
                     os.remove(image_path)
             except Exception:
                 pass
-
-        if cover_url:
-            FILE_COVER_CACHE[cache_key] = cover_url
-        return cover_url
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).warning("Could not create generated video cover for %s: %s", file_name, e)
-        return None
 
 
 async def is_check_admin(bot, chat_id, user_id):
