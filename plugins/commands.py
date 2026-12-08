@@ -206,14 +206,18 @@ async def start(client, message):
                 ]]
 
             if (FileId.decode(file['_id'])).file_type == 4:
-                cover = await get_file_cover(file['file_name']) or await db.get_video_cover()
-                msg = await client.send_video(
-                    chat_id=message.from_user.id,
-                    video=file['_id'],
-                    caption=f_caption,
-                    reply_markup=InlineKeyboardMarkup(btn),
-                    video_cover=cover
-                )
+                generated_thumb = await get_file_cover(file['file_name'])
+                try:
+                    msg = await client.send_video(
+                        chat_id=message.from_user.id,
+                        video=file['_id'],
+                        caption=f_caption,
+                        reply_markup=InlineKeyboardMarkup(btn),
+                        thumb=generated_thumb or await db.get_video_cover()
+                    )
+                finally:
+                    if generated_thumb and os.path.exists(generated_thumb):
+                        os.remove(generated_thumb)
             else:
                 msg = await client.send_cached_media(
                     chat_id=message.from_user.id,
@@ -281,14 +285,18 @@ async def start(client, message):
             InlineKeyboardButton("✖️ Close", callback_data="close_data")
         ]]
     if (FileId.decode(file_id)).file_type == 4:
-        cover = await get_file_cover(files['file_name']) or await db.get_video_cover()
-        vp = await client.send_video(
-            chat_id=message.from_user.id,
-            video=file_id,
-            caption=f_caption,
-            reply_markup=InlineKeyboardMarkup(btn),
-            video_cover=cover
-        )
+        generated_thumb = await get_file_cover(files['file_name'])
+        try:
+            vp = await client.send_video(
+                chat_id=message.from_user.id,
+                video=file_id,
+                caption=f_caption,
+                reply_markup=InlineKeyboardMarkup(btn),
+                thumb=generated_thumb or await db.get_video_cover()
+            )
+        finally:
+            if generated_thumb and os.path.exists(generated_thumb):
+                os.remove(generated_thumb)
     else:
         vp = await client.send_cached_media(
             chat_id=message.from_user.id,
