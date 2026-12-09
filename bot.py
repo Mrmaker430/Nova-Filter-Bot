@@ -4,7 +4,7 @@ logging.basicConfig(
     format='%(asctime)s - %(levelname)s - %(message)s',
     handlers=[logging.StreamHandler()]
 )
-logging.getLogger('pyrogram').setLevel(logging.WARNING)
+logging.getLogger('pyrogram').setLevel(logging.INFO)
 logging.getLogger('aiohttp').setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
