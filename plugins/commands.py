@@ -213,7 +213,7 @@ async def start(client, message):
                         video=file['_id'],
                         caption=f_caption,
                         reply_markup=InlineKeyboardMarkup(btn),
-                        thumb=generated_thumb or await db.get_video_cover()
+                        video_cover=generated_thumb
                     )
                 finally:
                     if generated_thumb and os.path.exists(generated_thumb):
@@ -292,7 +292,7 @@ async def start(client, message):
                 video=file_id,
                 caption=f_caption,
                 reply_markup=InlineKeyboardMarkup(btn),
-                thumb=generated_thumb or await db.get_video_cover()
+                video_cover=generated_thumb
             )
         finally:
             if generated_thumb and os.path.exists(generated_thumb):
