@@ -171,7 +171,7 @@ async def pm_search(client, message):
     if await is_premium(message.from_user.id, client):
         if not AUTO_FILTER:
             return await message.reply_text('⚠️ Auto filter was disabled!')
-        s = await message.reply(f"<b><i>🔎 `{message.text}` searching...</i></b>", reply_to_message_id=message.id)
+        s = await message.reply(f"<b><i>🔎 `{message.text}` searching...</i></b>")
         await auto_filter(client, message, s)
     else:
         files = await get_search_results(message.text)
@@ -1752,7 +1752,7 @@ async def auto_filter(client, msg, s, spoll=False):
     if imdb and imdb.get('poster'):
         await s.delete()
         try:
-            k = await message.reply_photo(photo=imdb.get('poster'), caption=cap[:1024] + files_link + del_msg, reply_markup=InlineKeyboardMarkup(btn), parse_mode=enums.ParseMode.HTML, reply_to_message_id=message.id)
+            k = await message.reply_photo(photo=imdb.get('poster'), caption=cap[:1024] + files_link + del_msg, reply_markup=InlineKeyboardMarkup(btn), parse_mode=enums.ParseMode.HTML)
             if settings["auto_delete"]:
                 await asyncio.sleep(auto_del_time)
                 await k.delete()
@@ -1761,7 +1761,7 @@ async def auto_filter(client, msg, s, spoll=False):
                 except:
                     pass
         except Exception as e:
-            k = await message.reply_text(cap + files_link + del_msg, reply_markup=InlineKeyboardMarkup(btn), link_preview_options=LinkPreviewOptions(is_disabled=True), parse_mode=enums.ParseMode.HTML, reply_to_message_id=message.id)
+            k = await message.reply_text(cap + files_link + del_msg, reply_markup=InlineKeyboardMarkup(btn), link_preview_options=LinkPreviewOptions(is_disabled=True), parse_mode=enums.ParseMode.HTML)
             if settings["auto_delete"]:
                 await asyncio.sleep(auto_del_time)
                 await k.delete()
