@@ -688,10 +688,11 @@ async def generate_poster_image(data, channel_handle=None):
     )
 
 async def get_file_cover(file_name):
-    """Generate a Telegram-compatible local JPEG thumbnail from TMDb artwork.
+    """Generate a full-resolution TMDb cover for Telegram's video_cover field.
 
-    The returned temporary path is passed directly to send_video(thumb=...);
-    it is never uploaded to BIN_CHANNEL or LOG_CHANNEL.
+    Do not apply Telegram thumbnail constraints here: video_cover is a separate
+    photo attachment and supports the original 1920x1080 generated artwork.
+    The temporary image is passed directly to send_video(video_cover=...).
     """
     image_path = None
     try:
@@ -710,32 +711,18 @@ async def get_file_cover(file_name):
             return None
 
         image_path = await generate_poster_image(data)
-        if not image_path:
+        if not image_path or not os.path.isfile(image_path):
             return None
 
-        thumb_file = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
-        thumb_path = thumb_file.name
-        thumb_file.close()
-        try:
-            with Image.open(image_path) as source:
-                source = source.convert("RGB")
-                source.thumbnail((320, 320), Image.Resampling.LANCZOS)
-                quality = 85
-                while quality >= 45:
-                    source.save(thumb_path, format="JPEG", quality=quality, optimize=True)
-                    if os.path.getsize(thumb_path) <= 190 * 1024:
-                        break
-                    quality -= 10
-            if os.path.getsize(thumb_path) > 200 * 1024:
-                os.remove(thumb_path)
-                return None
-            return thumb_path
-        except Exception:
-            try:
-                os.remove(thumb_path)
-            except Exception:
-                pass
-            raise
+        # Keep the generated 1920x1080 JPEG intact. The 320x320 / 200 KB
+        # limits apply to thumb, not to Telegram's separate video_cover.
+        with Image.open(image_path) as cover:
+            if cover.format != "JPEG" or cover.width < 1000 or cover.height < 500:
+                raise ValueError(f"Unexpected generated cover format/size: {cover.format} {cover.size}")
+
+        result_path = image_path
+        image_path = None  # Ownership passes to the caller, which deletes it.
+        return result_path
     except Exception as e:
         import logging
         logging.getLogger(__name__).warning("Could not create generated video cover for %s: %s", file_name, e)
