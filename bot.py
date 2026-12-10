@@ -163,4 +163,10 @@ class Bot(Client):
                 current += 1
 
 app = Bot()
-app.run()
+
+if __name__ == "__main__":
+    try:
+        app.run()
+    except Exception:
+        logger.exception("Fatal bot startup/runtime failure")
+        raise
