@@ -3,7 +3,7 @@ import re
 from time import time as time_now
 import math, os
 import random
-from pyrogram.errors.exceptions.bad_request_400 import MediaEmpty, PhotoInvalidDimensions, WebpageMediaEmpty
+from pyrogram.errors.exceptions.bad_request_400 import MediaEmpty, PhotoInvalidDimensions, WebpageMediaEmpty, MessageIdInvalid
 from Script import script
 from datetime import datetime, timedelta
 from info import AUTO_FILTER, PM_SEARCH, VERIFY_TUTORIAL, IS_PREMIUM, PICS, TUTORIAL, TUTORIAL_NAME, SHORTLINK_API, SHORTLINK_URL, OWNER_USERNAME, SECOND_FILES_DATABASE_URL, ADMINS, URL, MAX_BTN, BIN_CHANNEL, IS_STREAM, DELETE_TIME, FILMS_LINK, SUPPORT_GROUP, SUPPORT_LINK, UPDATES_LINK, LANGUAGES, QUALITY
@@ -512,11 +512,19 @@ async def season_(client: Client, query: CallbackQuery):
         btn.append([InlineKeyboardButton(text=f"{tick}Season {last}", callback_data=f"pick_seas#{last}#{key}#{req}")])
 
     btn.append([InlineKeyboardButton(text="🔙 Back To Main Page", callback_data=f"next_{req}_{key}_{offset}")])
-    await query.message.edit_text(
-        f"📁 <b>Select Season for: {BUTTONS[key]}\n\n👇 <b>Choose below:</b>",
-        link_preview_options=LinkPreviewOptions(is_disabled=True),
-        reply_markup=InlineKeyboardMarkup(btn)
-    )
+    try:
+        await query.message.edit_text(
+            f"📁 <b>Select Season for: {BUTTONS[key]}</b>\n\n👇 <b>Choose below:</b>",
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
+            reply_markup=InlineKeyboardMarkup(btn)
+        )
+    except MessageIdInvalid:
+        # The user clicked an old button whose source message is no longer editable.
+        await query.answer(
+            "This menu has expired. Please search again to open a fresh season menu.",
+            show_alert=True
+        )
+        return
 
 
 @Client.on_callback_query(filters.regex(r"^pick_seas"))
