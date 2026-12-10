@@ -2,7 +2,8 @@ import logging
 logging.basicConfig(
     level=logging.INFO, 
     format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[logging.StreamHandler()]
+    handlers=[logging.StreamHandler()],
+    force=True
 )
 logging.getLogger('pyrogram').setLevel(logging.INFO)
 logging.getLogger('aiohttp').setLevel(logging.WARNING)
@@ -19,7 +20,7 @@ except ImportError:
     pass
 
 from pyrogram import types, Client, StopPropagation
-from pyrogram.handlers import MessageHandler, CallbackQueryHandler
+from pyrogram.handlers import MessageHandler, CallbackQueryHandler, ErrorHandler
 from pyrogram.errors import FloodWait
 from aiohttp import web
 from typing import Union, Optional, AsyncGenerator
@@ -43,9 +44,20 @@ class Bot(Client):
             plugins={"root": "plugins"}
         )
         self.listeners = {}
+        self.add_handler(ErrorHandler(self._error_handler))
         self.add_handler(MessageHandler(self._repair_mode_message_handler), group=-2)
         self.add_handler(CallbackQueryHandler(self._repair_mode_cb_handler), group=-2)
         self.add_handler(MessageHandler(self._listener_handler), group=-1)
+
+    async def _error_handler(self, client, exception, handler, update, users, chats):
+        update_type = type(update).__name__ if update is not None else "Unknown"
+        handler_type = type(handler).__name__ if handler is not None else "Unknown"
+        logger.error(
+            "Unhandled update error | update=%s | handler=%s",
+            update_type,
+            handler_type,
+            exc_info=(type(exception), exception, exception.__traceback__)
+        )
 
     async def _repair_mode_message_handler(self, client: Client, message: types.Message):
         if await db.get_repair_mode():
@@ -123,9 +135,13 @@ class Bot(Client):
         asyncio.create_task(check_premium(self))
         try:
             await self.send_message(chat_id=LOG_CHANNEL, text=f"<b>{me.mention} Restarted! 🤖</b>")
-        except:
-            logger.error("Make sure bot admin in LOG_CHANNEL, exiting now")
-            exit()
+        except Exception:
+            # A broken/misconfigured log channel must not take the whole bot offline.
+            logger.exception(
+                "Could not send startup notification to LOG_CHANNEL=%s; "
+                "continuing without the log-channel notification.",
+                LOG_CHANNEL
+            )
         txt = f"Bot [@{me.username}] started..!"
         if URL:
             txt = f"Bot [@{me.username}] and webapp [{URL}] is started..!"
