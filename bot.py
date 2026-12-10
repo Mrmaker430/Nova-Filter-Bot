@@ -162,10 +162,9 @@ class Bot(Client):
                 yield message
                 current += 1
 
-app = Bot()
-
 if __name__ == "__main__":
     try:
+        app = Bot()
         app.run()
     except Exception:
         logger.exception("Fatal bot startup/runtime failure")
