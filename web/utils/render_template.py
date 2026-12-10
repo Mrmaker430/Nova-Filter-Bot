@@ -11,27 +11,27 @@ webapp_template = """
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Nova Filter Bot</title>
+    <title>ᴄʜᴏʟᴏᴄʜʜɪᴛʀᴏ</title>
     <meta name="description" content="Browse trending movies and TV shows. Find and download files instantly.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
         :root {
-            --bg: #0a0a0f;
-            --bg2: #111118;
-            --card: #16161f;
-            --card2: #1e1e2a;
-            --border: rgba(255,255,255,0.07);
-            --accent: #e50914;
-            --accent2: #ff6b35;
-            --gold: #f5c518;
-            --text: #ffffff;
-            --text2: #b0b0c0;
-            --text3: #666680;
-            --glass: rgba(10,10,20,0.85);
-            --radius: 12px;
-            --radius-sm: 8px;
+            --bg: #101014;
+            --bg2: #17161b;
+            --card: #1b1a20;
+            --card2: #242229;
+            --border: rgba(245,243,245,0.09);
+            --accent: #b91c35;
+            --accent2: #e04a5d;
+            --gold: #e6c77a;
+            --text: #f5f3f5;
+            --text2: #aaa6ae;
+            --text3: #77727d;
+            --glass: rgba(16,16,20,0.92);
+            --radius: 14px;
+            --radius-sm: 9px;
         }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -551,6 +551,66 @@ webapp_template = """
             .hero-overview { max-width: 52%; font-size: 15px; }
             .search-results-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 20px; }
         }
+    
+        /* CHOLOCHHITRO — CINEMA NOIR VISUAL SYSTEM */
+        body { background: var(--bg); letter-spacing: .01em; }
+        .navbar { padding-left: 22px; padding-right: 22px; background: linear-gradient(180deg, rgba(16,16,20,.96), rgba(16,16,20,0)); }
+        .navbar.solid { background: rgba(16,16,20,.96); border-bottom: 1px solid var(--border); backdrop-filter: blur(18px); }
+        .nav-logo, .footer-logo {
+            background: none; -webkit-text-fill-color: var(--text); color: var(--text);
+            font-weight: 800; letter-spacing: .16em; text-transform: uppercase;
+        }
+        .nav-logo { font-size: 13px; }
+        .nav-logo::after { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 0 2px 7px; border-radius: 50%; background: var(--accent); }
+        .nav-search-toggle { color: var(--text2); border: 1px solid var(--border); background: rgba(255,255,255,.025); }
+        .nav-search-toggle:hover { color: #fff; background: var(--card2); border-color: rgba(185,28,53,.55); }
+        .search-overlay { background: rgba(16,16,20,.97); backdrop-filter: blur(28px); }
+        .search-field-wrap { background: #1b1a20; border: 1px solid var(--border); border-radius: 12px; }
+        .search-field-wrap:focus-within { border-color: rgba(185,28,53,.75); box-shadow: 0 0 0 3px rgba(185,28,53,.12); }
+        .search-close { color: #e46b7c; }
+        .hero { min-height: 430px; }
+        .hero-gradient { background: linear-gradient(0deg, #101014 0%, rgba(16,16,20,.76) 34%, rgba(16,16,20,.12) 72%, rgba(16,16,20,.36) 100%); }
+        .hero-gradient-side { background: linear-gradient(90deg, rgba(16,16,20,.68), transparent 72%); }
+        .hero-badge { background: rgba(185,28,53,.92); border-radius: 3px; letter-spacing: 1.8px; }
+        .hero-title { letter-spacing: -.035em; font-weight: 800; }
+        .hero-btn { background: var(--accent); border: 1px solid rgba(255,255,255,.1); border-radius: 8px; box-shadow: 0 8px 24px rgba(185,28,53,.2); }
+        .hero-btn:hover { background: #d12c49; transform: translateY(-1px); }
+        .hero-dots span, .hero-dots button { background-color: rgba(245,243,245,.35); }
+        .main { padding-top: 8px; }
+        .row-section { margin-bottom: 34px; }
+        .row-header { margin-bottom: 14px; }
+        .row-title { font-size: 17px; font-weight: 700; letter-spacing: -.025em; }
+        .poster-scroll { gap: 13px; }
+        .poster-card { transition: transform .22s ease, filter .22s ease; }
+        .poster-card:hover { transform: translateY(-4px); filter: brightness(1.06); }
+        .poster-img-wrap { border: 1px solid rgba(245,243,245,.08); border-radius: 9px; overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+        .poster-title { font-weight: 600; color: #eeeaf0; }
+        .poster-year { color: #89838d; }
+        .poster-rating { color: var(--gold); }
+        .poster-type-badge { background: rgba(185,28,53,.92); }
+        .modal-backdrop { background: rgba(0,0,0,.78); backdrop-filter: blur(9px); }
+        .modal-sheet { background: #17161b; border: 1px solid var(--border); border-bottom: 0; border-radius: 22px 22px 0 0; box-shadow: 0 -18px 60px rgba(0,0,0,.42); }
+        .modal-handle { background: #514b55; }
+        .modal-divider { background: var(--border); }
+        .modal-files-label { color: #e9e4eb; letter-spacing: .12em; text-transform: uppercase; font-size: 10px; }
+        .file-item { background: #211f26; border: 1px solid var(--border); border-radius: 10px; }
+        .file-item-get { background: var(--accent); border-radius: 7px; }
+        .modal-close-btn { background: #29262e; border: 1px solid var(--border); }
+        .toast { background: #252229; border: 1px solid var(--border); box-shadow: 0 10px 35px rgba(0,0,0,.35); }
+        .site-footer { background: #0d0d11; border-top: 1px solid var(--border); }
+        .footer-logo { font-size: 13px; }
+        .footer-tagline, .footer-copy, .footer-powered, .footer-tmdb { color: #817b85; }
+        .footer-link { color: #b8b1bb; }
+        .footer-link:hover, .footer-powered a { color: #e46b7c; }
+        .footer-divider { background: var(--border); }
+        button, a { -webkit-tap-highlight-color: transparent; }
+        ::selection { background: rgba(185,28,53,.38); color: #fff; }
+        @media (min-width: 760px) {
+            .main { max-width: 1440px; margin: 0 auto; padding-left: 34px; padding-right: 34px; }
+            .hero-content { padding-left: max(34px, calc((100vw - 1372px)/2)); }
+            .navbar { padding-left: 34px; padding-right: 34px; }
+        }
+
     </style>
 </head>
 <body>
@@ -564,7 +624,7 @@ webapp_template = """
 
 <!-- NAVBAR -->
 <nav class="navbar" id="navbar">
-    <div class="nav-logo">Nova Filter Bot</div>
+    <div class="nav-logo">ᴄʜᴏʟᴏᴄʜʜɪᴛʀᴏ</div>
     <div class="nav-right">
         <button class="nav-search-toggle" id="searchToggle" onclick="openSearch()" title="Search">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -664,7 +724,7 @@ webapp_template = """
 
 <!-- PREMIUM FOOTER -->
 <footer class="site-footer">
-    <div class="footer-logo">Nova Filter Bot</div>
+    <div class="footer-logo">ᴄʜᴏʟᴏᴄʜʜɪᴛʀᴏ</div>
     <div class="footer-tagline">Your premium media discovery platform</div>
     <div class="footer-divider"></div>
     <div class="footer-links">
@@ -672,8 +732,8 @@ webapp_template = """
         <a href="https://t.me/Nova_Filter_Official" class="footer-link" target="_blank">Support</a>
         <a href="https://www.themoviedb.org" class="footer-link" target="_blank">TMDB</a>
     </div>
-    <div class="footer-copy">&copy; <span id="footerYear"></span> Nova Filter Bot. All rights reserved.</div>
-    <div class="footer-powered">Powered by <a href="https://t.me/Nova_Filter_Official" target="_blank">Nova Filter Bot</a></div>
+    <div class="footer-copy">&copy; <span id="footerYear"></span> Cholochhitro. All rights reserved.</div>
+    <div class="footer-powered">A CINEMA EXPERIENCE BY <a href="https://t.me/Nova_Filter_Official" target="_blank">CHOLOCHHITRO</a></div>
     <div class="footer-tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
 </footer>
 
@@ -702,8 +762,8 @@ webapp_template = """
 const tg = window.Telegram?.WebApp;
 if (tg) {
     tg.expand();
-    tg.setBackgroundColor('#0a0a0f');
-    tg.setHeaderColor('#0a0a0f');
+    tg.setBackgroundColor('#101014');
+    tg.setHeaderColor('#101014');
 }
 const user = tg?.initDataUnsafe?.user;
 const userId = user?.id || 'unknown';
@@ -1118,7 +1178,7 @@ no_tmdb_template = """
 </div>
 <script>
     const tg = window.Telegram?.WebApp;
-    if (tg) { tg.expand(); tg.setBackgroundColor('#0a0a0f'); }
+    if (tg) { tg.expand(); tg.setBackgroundColor('#101014'); }
 </script>
 </body>
 </html>
@@ -1139,9 +1199,9 @@ watch_tmplt = """<!DOCTYPE html>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
     <style>
         :root {
-            --p:#818cf8; --p2:#6366f1; --sec:#a78bfa; --acc:#38bdf8;
-            --txt:#f1f5f9; --txt2:#94a3b8;
-            --bg:#020617; --glass:rgba(10,18,38,.8); --gb:rgba(129,140,248,.13);
+            --p:#b91c35; --p2:#8f1d32; --sec:#e04a5d; --acc:#e6c77a;
+            --txt:#f5f3f5; --txt2:#aaa6ae;
+            --bg:#101014; --glass:rgba(16,16,20,.92); --gb:rgba(245,243,245,.09);
         }
         *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
         body {
@@ -1156,7 +1216,7 @@ watch_tmplt = """<!DOCTYPE html>
             background:
                 radial-gradient(ellipse 75% 50% at 10% 20%, rgba(99,102,241,.12) 0%, transparent 58%),
                 radial-gradient(ellipse 60% 40% at 90% 80%, rgba(167,139,250,.09) 0%, transparent 55%),
-                linear-gradient(160deg, #020617 0%, #070c1b 45%, #0f172a 100%);
+                linear-gradient(160deg, #101014 0%, #17161b 48%, #21151a 100%);
         }
 
         /* Header */
@@ -1552,14 +1612,14 @@ error_tmplt = """<!DOCTYPE html>
     <meta charset="UTF-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Error — Nova Filter Bot</title>
+    <title>Error — Cholochhitro</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
     <style>
         :root {
-            --p:#818cf8; --p2:#6366f1; --sec:#a78bfa; --acc:#38bdf8;
-            --txt:#f1f5f9; --txt2:#94a3b8;
-            --bg:#020617; --glass:rgba(10,18,38,.8); --gb:rgba(129,140,248,.13);
+            --p:#b91c35; --p2:#8f1d32; --sec:#e04a5d; --acc:#e6c77a;
+            --txt:#f5f3f5; --txt2:#aaa6ae;
+            --bg:#101014; --glass:rgba(16,16,20,.92); --gb:rgba(245,243,245,.09);
             --err:#f43f5e; --err2:rgba(244,63,94,.15);
         }
         *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
@@ -1576,7 +1636,7 @@ error_tmplt = """<!DOCTYPE html>
             background:
                 radial-gradient(ellipse 65% 45% at 50% 40%, rgba(244,63,94,.07) 0%, transparent 62%),
                 radial-gradient(ellipse 75% 50% at 10% 20%, rgba(99,102,241,.10) 0%, transparent 58%),
-                linear-gradient(160deg, #020617 0%, #070c1b 45%, #0f172a 100%);
+                linear-gradient(160deg, #101014 0%, #17161b 48%, #21151a 100%);
         }
 
         /* Header */
@@ -1784,6 +1844,21 @@ payment_template = """
             background: var(--tg-theme-secondary-bg-color, #2c2c2e);
             padding: 12px; border-radius: 8px; width: 90%; color: var(--tg-theme-text-color, #fff);
         }
+    
+        /* CHOLOCHHITRO — PREMIUM PAYMENT THEME */
+        body { background: #101014; color: #f5f3f5; font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif; }
+        .profile-pic { border-color: #b91c35; box-shadow: 0 0 0 5px rgba(185,28,53,.12); }
+        .user-name { color: #f5f3f5; letter-spacing: -.02em; }
+        .plan-btn, .action-btn { background: #b91c35; color: #fff; border: 1px solid rgba(255,255,255,.08); border-radius: 10px; box-shadow: 0 8px 22px rgba(185,28,53,.16); }
+        .plan-btn:hover, .action-btn:hover { background: #d12c49; }
+        .action-btn { background: #8f1d32; }
+        .action-btn:disabled { background: #49434b; }
+        .qr-img { border: 1px solid rgba(245,243,245,.12); box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+        .copy-box { background: #1b1a20; border-color: rgba(245,243,245,.1); border-radius: 10px; }
+        .copy-text { color: #f5f3f5; }
+        .instruction-text { color: #aaa6ae; }
+        .file-upload-wrapper { background: #1b1a20; border: 1px dashed rgba(245,243,245,.2); border-radius: 10px; }
+
     </style>
 </head>
 <body>
