@@ -476,9 +476,7 @@ def _render_poster_canvas(data, backdrop_bytes, poster_bytes, logo_bytes, channe
         if not channel_handle.startswith("@"):
             channel_handle = f"@{channel_handle}"
 
-        # Wider panoramic frame: preserves the existing artwork layout while
-        # giving Telegram a wider media aspect ratio (about 2.13:1).
-        W, H = 2304, 1080
+        W, H = 1920, 1080
         canvas = Image.new("RGBA", (W, H), (15, 15, 15, 255))
 
         # 1. Backdrop Image
