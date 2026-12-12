@@ -20,6 +20,7 @@ except ImportError:
     pass
 
 from pyrogram import types, Client, StopPropagation
+import button_style  # Apply mini-caps to every inline and reply keyboard button
 from pyrogram.handlers import MessageHandler, CallbackQueryHandler, ErrorHandler
 from pyrogram.errors import FloodWait
 from aiohttp import web
