@@ -466,200 +466,229 @@ async def get_poster(query):
 
 
 def _render_poster_canvas(data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle):
+    """Render the Cholochhitro Champagne Gold movie-update card using TMDb artwork."""
     if not data:
         return None
     try:
-        from PIL import Image, ImageDraw, ImageFont
-
-        if not channel_handle:
-            channel_handle = "@cholochhitro"
-        if not channel_handle.startswith("@"):
-            channel_handle = f"@{channel_handle}"
+        from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 
         W, H = 1920, 1080
-        canvas = Image.new("RGBA", (W, H), (15, 15, 15, 255))
+        C = {
+            "black": (23, 20, 17, 255),
+            "bronze": (64, 51, 34, 255),
+            "gold": (198, 166, 106, 255),
+            "gold_light": (222, 196, 143, 255),
+            "ivory": (245, 240, 232, 255),
+            "white": (255, 255, 255, 255),
+            "ink": (37, 32, 27, 255),
+            "muted": (133, 112, 73, 255),
+        }
 
-        # 1. Backdrop Image
+        def font(size, bold=True):
+            paths = (
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            )
+            for path in paths:
+                try:
+                    return ImageFont.truetype(path, size)
+                except Exception:
+                    continue
+            return ImageFont.load_default()
+
+        def centered_text(draw, xy, text, used_font, fill, anchor="mm"):
+            draw.text(xy, str(text), font=used_font, fill=fill, anchor=anchor)
+
+        def rounded_panel(image, xy, radius, fill, outline=None, width=1):
+            layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
+            d = ImageDraw.Draw(layer)
+            d.rounded_rectangle(xy, radius=radius, fill=fill, outline=outline, width=width)
+            image.alpha_composite(layer)
+
+        def fit_image(raw, size, radius=0):
+            img = Image.open(io.BytesIO(raw)).convert("RGBA")
+            img = ImageOps.fit(img, size, method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+            if radius:
+                mask = Image.new("L", size, 0)
+                ImageDraw.Draw(mask).rounded_rectangle((0, 0, size[0] - 1, size[1] - 1), radius=radius, fill=255)
+                img.putalpha(mask)
+            return img
+
+        # Full-bleed TMDb backdrop, subdued so the information remains readable.
+        canvas = Image.new("RGBA", (W, H), C["black"])
         if backdrop_bytes:
             try:
-                bg = Image.open(io.BytesIO(backdrop_bytes)).convert("RGBA")
-                bg_ratio = bg.width / bg.height
-                target_ratio = W / H
-                if bg_ratio > target_ratio:
-                    new_w = int(H * bg_ratio)
-                    bg = bg.resize((new_w, H), Image.Resampling.LANCZOS)
-                    left = (new_w - W) // 2
-                    bg = bg.crop((left, 0, left + W, H))
-                else:
-                    new_h = int(W / bg_ratio)
-                    bg = bg.resize((W, new_h), Image.Resampling.LANCZOS)
-                    top = (new_h - H) // 2
-                    bg = bg.crop((0, top, W, top + H))
-                canvas.paste(bg, (0, 0))
+                bg = fit_image(backdrop_bytes, (W, H)).filter(ImageFilter.GaussianBlur(10))
+                bg = Image.blend(bg, Image.new("RGBA", (W, H), C["black"]), 0.58)
+                canvas.alpha_composite(bg)
             except Exception:
                 pass
 
-        # 2. Mini Poster (Bottom Left)
-        poster_w, poster_h = 330, 490
-        poster_x, poster_y = 75, H - poster_h - 75
+        draw = ImageDraw.Draw(canvas)
 
+        # Main ivory display board and bronze vertical rail.
+        rounded_panel(canvas, (505, 62, 1870, 1018), 78, C["ivory"])
+        rounded_panel(canvas, (505, 62, 765, 1018), 128, C["gold"])
+        rounded_panel(canvas, (650, 62, 1870, 1018), 76, C["ivory"])
+
+        # Soft gold geometric corner details.
+        draw = ImageDraw.Draw(canvas)
+        for cx, cy, size in ((1780, 160, 118), (1780, 925, 118)):
+            for inset in (0, 22, 44):
+                box = (cx - size + inset, cy - size + inset, cx + size - inset, cy + size - inset)
+                draw.rectangle(box, outline=(190, 160, 99, 150), width=2)
+                draw.line((box[0], box[1], box[2], box[3]), fill=(190, 160, 99, 90), width=1)
+
+        # Cholochhitro header branding.
+        draw.ellipse((52, 48, 158, 154), fill=C["black"], outline=C["gold"], width=5)
+        centered_text(draw, (105, 96), "C", font(54), C["gold"])
+        centered_text(draw, (185, 101), to_small_caps("CHOLOCHHITRO"), font(35), C["white"], anchor="lm")
+
+        # Left-side About card.
+        rounded_panel(canvas, (48, 305, 440, 865), 66, C["ivory"])
+        rounded_panel(canvas, (82, 270, 290, 350), 42, C["gold"])
+        draw = ImageDraw.Draw(canvas)
+        centered_text(draw, (186, 310), "ABOUT", font(34), C["white"])
+        plot = str(data.get("plot") or "Discover the story behind this title.")
+        max_plot_chars = 330
+        if len(plot) > max_plot_chars:
+            plot = plot[:max_plot_chars].rsplit(" ", 1)[0].rstrip(" ,.;") + "..."
+        about_font = font(23, False)
+        x, y, max_width = 88, 385, 305
+        words, lines, line = plot.split(), [], ""
+        for word in words:
+            candidate = (line + " " + word).strip()
+            if draw.textbbox((0, 0), candidate, font=about_font)[2] <= max_width:
+                line = candidate
+            else:
+                if line:
+                    lines.append(line)
+                line = word
+        if line:
+            lines.append(line)
+        for line in lines[:9]:
+            draw.text((x, y), line, font=about_font, fill=C["ink"])
+            y += 34
+
+        year = str(data.get("year") or "N/A")
+        runtime_raw = str(data.get("runtime") or "N/A")
+        runtime_display = runtime_raw
+        try:
+            minutes = int(runtime_raw.split()[0])
+            runtime_display = f"{minutes // 60}h {minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
+        except Exception:
+            pass
+        draw.line((88, 760, 400, 760), fill=C["gold"], width=2)
+        centered_text(draw, (170, 792), "YEAR", font(17), C["muted"])
+        centered_text(draw, (330, 792), "RUNTIME", font(17), C["muted"])
+        draw.line((250, 775, 250, 840), fill=C["gold"], width=2)
+        centered_text(draw, (170, 827), year, font(24), C["ink"])
+        centered_text(draw, (330, 827), runtime_display, font(24), C["ink"])
+
+        # Top navigation pills.
+        rounded_panel(canvas, (850, 88, 1760, 158), 38, (37, 31, 43, 255))
+        rounded_panel(canvas, (1170, 91, 1430, 155), 34, C["gold"])
+        draw = ImageDraw.Draw(canvas)
+        centered_text(draw, (1010, 123), "HOME", font(23), C["white"])
+        centered_text(draw, (1300, 123), "MOVIE", font(23), C["white"])
+        centered_text(draw, (1590, 123), year, font(23), C["white"])
+        draw.text((1740, 190), "• RELEASED", font=font(16), fill=C["muted"], anchor="ra")
+
+        # Vertical rail label, rotated to read from bottom to top.
+        rail_label = to_small_caps("CHOLOCHHITRO")
+        label_layer = Image.new("RGBA", (620, 70), (0, 0, 0, 0))
+        label_draw = ImageDraw.Draw(label_layer)
+        centered_text(label_draw, (310, 35), rail_label, font(43), C["white"])
+        label_layer = label_layer.rotate(90, expand=True, resample=Image.Resampling.BICUBIC)
+        canvas.alpha_composite(label_layer, (570, 340))
+
+        # Decorative rail controls.
+        draw = ImageDraw.Draw(canvas)
+        draw.ellipse((550, 305, 612, 367), fill=(245, 240, 232, 220))
+        draw.ellipse((565, 855, 625, 915), outline=C["white"], width=3)
+        for idx in range(4):
+            draw.rounded_rectangle((535, 790 + idx * 34, 605, 810 + idx * 34), radius=10, fill=C["gold_light"])
+
+        # Main TMDb portrait poster, framed in ivory.
+        poster_box = (690, 190, 1205, 900)
+        rounded_panel(canvas, poster_box, 42, C["white"])
         if poster_bytes:
             try:
-                p_img = Image.open(io.BytesIO(poster_bytes)).convert("RGBA")
-                p_img = p_img.resize((poster_w, poster_h), Image.Resampling.LANCZOS)
-
-                radius = 28
-                mask = Image.new("L", (poster_w, poster_h), 0)
-                draw_m = ImageDraw.Draw(mask)
-                draw_m.rounded_rectangle([(0, 0), (poster_w, poster_h)], radius=radius, fill=255)
-
-                border_img = Image.new("RGBA", (poster_w + 8, poster_h + 8), (255, 255, 255, 230))
-                b_mask = Image.new("L", (poster_w + 8, poster_h + 8), 0)
-                draw_bm = ImageDraw.Draw(b_mask)
-                draw_bm.rounded_rectangle([(0, 0), (poster_w + 8, poster_h + 8)], radius=radius + 4, fill=255)
-
-                canvas.paste(border_img, (poster_x - 4, poster_y - 4), b_mask)
-                canvas.paste(p_img, (poster_x, poster_y), mask)
+                poster = fit_image(poster_bytes, (495, 690), radius=34)
+                canvas.alpha_composite(poster, (700, 200))
             except Exception:
                 pass
+        else:
+            draw = ImageDraw.Draw(canvas)
+            centered_text(draw, (947, 545), str(data.get("title") or "MOVIE").upper(), font(38), C["ink"])
 
-        content_x = poster_x + poster_w + 55
-        content_max_w = W - content_x - 80
-
-        # 3. Logo Title
+        # Right-side title area; use the official TMDb logo when available.
+        title_x, title_y = 1240, 245
+        title_w, title_h = 570, 145
+        rounded_panel(canvas, (title_x, title_y, title_x + title_w, title_y + title_h), 62, C["bronze"])
         logo_placed = False
-        logo_y = poster_y + 10
-        logo_max_h = 160
-
         if logo_bytes:
             try:
-                l_img = Image.open(io.BytesIO(logo_bytes)).convert("RGBA")
-                l_w, l_h = l_img.size
-                scale = min(content_max_w / l_w, logo_max_h / l_h)
-                new_lw = int(l_w * scale)
-                new_lh = int(l_h * scale)
-                l_img = l_img.resize((new_lw, new_lh), Image.Resampling.LANCZOS)
-
-                canvas.paste(l_img, (content_x, logo_y), l_img)
+                logo = Image.open(io.BytesIO(logo_bytes)).convert("RGBA")
+                logo.thumbnail((title_w - 70, title_h - 35), Image.Resampling.LANCZOS)
+                canvas.alpha_composite(logo, (title_x + (title_w - logo.width) // 2, title_y + (title_h - logo.height) // 2))
                 logo_placed = True
-                badge_y = logo_y + new_lh + 35
             except Exception:
                 pass
-
-        # Fonts
-        font_bold_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-        try:
-            b_font = ImageFont.truetype(font_bold_path, 24)
-            plot_font = ImageFont.truetype(font_bold_path, 28)
-            title_font = ImageFont.truetype(font_bold_path, 68)
-        except Exception:
-            b_font = ImageFont.load_default()
-            plot_font = ImageFont.load_default()
-            title_font = ImageFont.load_default()
-
         if not logo_placed:
-            draw = ImageDraw.Draw(canvas)
-            title_text = str(data.get('title', '')).upper()
-            draw.text((content_x, logo_y), title_text, font=title_font, fill=(255, 255, 255, 255))
-            badge_y = logo_y + 90
+            title = str(data.get("title") or "UNTITLED").upper()
+            title_font = font(39)
+            while draw.textbbox((0, 0), title, font=title_font)[2] > title_w - 55 and title_font.size > 23:
+                title_font = font(title_font.size - 2)
+            centered_text(draw, (title_x + title_w // 2, title_y + title_h // 2), title, title_font, C["white"])
 
-        # 4. Badges / Pills Row
-        draw = ImageDraw.Draw(canvas)
-        curr_x = content_x
-        b_height = 48
-        b_radius = 12
+        # Rating pill.
+        rating = str(data.get("rating") or "N/A")
+        try:
+            rating = str(round(float(rating), 1))
+        except Exception:
+            pass
+        rounded_panel(canvas, (1350, 435, 1700, 510), 38, C["gold"])
+        centered_text(draw, (1525, 472), f"Rating : {rating}", font(29), C["white"])
 
-        # 4a. Rating Badge
-        rating_val = str(data.get('rating', 'N/A'))
-        if rating_val != 'N/A':
-            try:
-                rating_val = str(round(float(rating_val), 1))
-            except Exception:
-                pass
-        star_txt = f"★ {rating_val}"
-        star_bbox = b_font.getbbox(star_txt)
-        star_w = star_bbox[2] - star_bbox[0] + 30
-        draw.rounded_rectangle([(curr_x, badge_y), (curr_x + star_w, badge_y + b_height)], radius=b_radius, fill=(30, 30, 30, 230))
-        draw.text((curr_x + 15, badge_y + 10), "★", font=b_font, fill=(255, 193, 7, 255))
-        draw.text((curr_x + 42, badge_y + 10), rating_val, font=b_font, fill=(255, 255, 255, 255))
-        curr_x += star_w + 18
+        # Up to three real TMDb genres.
+        genres_raw = str(data.get("genres") or "")
+        genres = [g.strip().lstrip("#") for g in genres_raw.split(",") if g.strip() and g.strip().upper() != "N/A"]
+        if not genres:
+            genres = ["MOVIE"]
+        genre_width = 172
+        genre_gap = 18
+        total_genre_width = min(len(genres[:3]), 3) * genre_width + (min(len(genres[:3]), 3) - 1) * genre_gap
+        genre_start = 1525 - total_genre_width // 2
+        for index, genre in enumerate(genres[:3]):
+            gx = genre_start + index * (genre_width + genre_gap)
+            fill = C["gold"] if index == 1 else (37, 31, 43, 255)
+            rounded_panel(canvas, (gx, 545, gx + genre_width, 600), 28, fill)
+            genre_font = font(19, False)
+            while draw.textbbox((0, 0), genre, font=genre_font)[2] > genre_width - 22 and genre_font.size > 13:
+                genre_font = font(genre_font.size - 1, False)
+            centered_text(draw, (gx + genre_width // 2, 572), genre, genre_font, C["white"])
 
-        # 4b. IMDb Badge
-        imdb_txt = "IMDb"
-        imdb_bbox = b_font.getbbox(imdb_txt)
-        imdb_w = imdb_bbox[2] - imdb_bbox[0] + 30
-        draw.rounded_rectangle([(curr_x, badge_y), (curr_x + imdb_w, badge_y + b_height)], radius=b_radius, fill=(226, 182, 22, 255))
-        draw.text((curr_x + 15, badge_y + 10), imdb_txt, font=b_font, fill=(0, 0, 0, 255))
-        curr_x += imdb_w + 18
+        # Brand line above the call-to-action; no legacy BOBFILES text.
+        brand = to_small_caps("CHOLOCHHITRO")
+        centered_text(draw, (1480, 735), brand, font(30), C["muted"])
+        draw.line((1300, 760, 1655, 760), fill=C["gold"], width=2)
+        draw.text((1680, 735), "›››››", font=font(42), fill=C["gold"], anchor="lm")
 
-        # 4c. Year Badge
-        year_val = str(data.get('year', '') or '')
-        if year_val:
-            year_bbox = b_font.getbbox(year_val)
-            year_w = year_bbox[2] - year_bbox[0] + 30
-            draw.rounded_rectangle([(curr_x, badge_y), (curr_x + year_w, badge_y + b_height)], radius=b_radius, fill=(229, 9, 20, 255))
-            draw.text((curr_x + 15, badge_y + 10), year_val, font=b_font, fill=(255, 255, 255, 255))
-            curr_x += year_w + 18
+        # Decorative Join Now button (the channel link remains in the Telegram caption/button).
+        rounded_panel(canvas, (1290, 805, 1745, 900), 48, C["gold"])
+        rounded_panel(canvas, (1310, 812, 1725, 850), 28, C["gold_light"])
+        centered_text(draw, (1518, 857), "JOIN NOW", font(48), C["white"])
 
-        # 4d. Genre Badge
-        genres_raw = data.get('genres', '')
-        first_genre = 'DRAMA'
-        if '#' in str(genres_raw):
-            first_genre = str(genres_raw).split('#')[1].split(',')[0].strip().upper()
-        elif genres_raw and genres_raw != 'N/A':
-            first_genre = str(genres_raw).split(',')[0].strip().upper()
-        genre_bbox = b_font.getbbox(first_genre)
-        genre_w = genre_bbox[2] - genre_bbox[0] + 30
-        draw.rounded_rectangle([(curr_x, badge_y), (curr_x + genre_w, badge_y + b_height)], radius=b_radius, fill=(230, 81, 0, 255))
-        draw.text((curr_x + 15, badge_y + 10), first_genre, font=b_font, fill=(255, 255, 255, 255))
-        curr_x += genre_w + 18
-
-        # 4e. Channel Badge
-        chn_txt = f"✈ {channel_handle}"
-        chn_bbox = b_font.getbbox(chn_txt)
-        chn_w = chn_bbox[2] - chn_bbox[0] + 30
-        draw.rounded_rectangle([(curr_x, badge_y), (curr_x + chn_w, badge_y + b_height)], radius=b_radius, fill=(0, 136, 204, 255))
-        draw.text((curr_x + 15, badge_y + 10), chn_txt, font=b_font, fill=(255, 255, 255, 255))
-
-        # 5. Plot / Overview
-        plot_y = badge_y + b_height + 30
-        plot_text = str(data.get('plot', '') or '')
-        if plot_text and plot_text != 'N/A':
-            words = plot_text.split()
-            lines = []
-            curr_line = ""
-            for w in words:
-                test_line = f"{curr_line} {w}".strip()
-                test_w = plot_font.getbbox(test_line)[2] - plot_font.getbbox(test_line)[0]
-                if test_w <= content_max_w:
-                    curr_line = test_line
-                else:
-                    lines.append(curr_line)
-                    curr_line = w
-                    if len(lines) >= 2:
-                        break
-            if curr_line and len(lines) < 3:
-                if len(lines) == 2 and len(words) > len(" ".join(lines).split()):
-                    lines.append(curr_line + "...")
-                else:
-                    lines.append(curr_line)
-
-            line_y = plot_y
-            for l in lines[:3]:
-                draw.text((content_x, line_y), l, font=plot_font, fill=(240, 240, 240, 240))
-                line_y += 42
-
-        # Save to temporary file
+        # Save generated artwork.
         temp_file = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
         output_path = temp_file.name
         temp_file.close()
-
-        rgb_canvas = canvas.convert("RGB")
-        rgb_canvas.save(output_path, quality=95)
+        canvas.convert("RGB").save(output_path, quality=95, optimize=True)
         return output_path
     except Exception as e:
         import logging
-        logging.getLogger(__name__).error(f"Error generating poster image: {e}")
+        logging.getLogger(__name__).exception("Error generating Cholochhitro Champagne Gold poster: %s", e)
         return None
 
 
