@@ -702,6 +702,8 @@ async def advantage_spoll_choker(bot, query):
         btn = [[
             InlineKeyboardButton("💡 Instructions", callback_data='instructions'),
             InlineKeyboardButton("🌐 Search Google", url=f"https://www.google.com/search?q={google_search}")
+        ], [
+            InlineKeyboardButton("🔔 Notify me when available", callback_data="save_movie_request")
         ]]
         k = await query.message.edit(text=script.NOT_FILE_TXT.format(query.from_user.mention, search), reply_markup=InlineKeyboardMarkup(btn))
         _spawn_background(
