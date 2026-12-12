@@ -341,12 +341,8 @@ async def start(client, message):
     time = get_readable_time(PM_FILE_DELETE_TIME)
     msg = await vp.reply(f"⚠️ <b>Note:</b> This file will be auto-deleted in <b>{time}</b> to prevent copyright infringement. Please forward or download it immediately!")
     await asyncio.sleep(PM_FILE_DELETE_TIME)
-    btns = [[
-        InlineKeyboardButton("🚀 Get File Again", callback_data=f"get_del_file#{grp_id}#{file_id}")
-    ]]
     await msg.delete()
     await vp.delete()
-    await vp.reply("🗑️ <b>File Auto-Deleted!</b>\n\nTo protect against copyright, this file was removed. Click below to generate a new delivery link.", reply_markup=InlineKeyboardMarkup(btns))
 
 
 @Client.on_message(filters.command('link'))
