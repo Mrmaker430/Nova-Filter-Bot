@@ -487,7 +487,6 @@ async def get_poster(query, media_type_hint=None, season_number=None):
     if media_type_hint != "tv":
         try:
             bengali_results = await search_bengali_films_wikidata(title_filter=title, year=year, with_posters=True)
-            bengali_results = await search_bengali_films_wikidata(title_filter=title, year=year, with_posters=True)
             if bengali_results:
                 b_film = bengali_results[0]
                 b_year = b_film.get("year")
