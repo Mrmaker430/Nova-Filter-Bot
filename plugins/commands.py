@@ -14,6 +14,40 @@ from info import REQUESTS_CHANNEL, PREMIUM_PLANS, EFFECT_IDS, OWNER_USERNAME, IS
 from utils import get_plan_name, get_poster, get_file_cover, is_premium, upload_image, get_settings, get_size, is_subscribed, is_check_admin, get_shortlink, get_verify_status, update_verify_status, save_group_settings, temp, get_readable_time, get_wish, get_seconds, render_list_page
 import PTN
 from pyrogram.file_id import FileId
+import logging
+
+logger = logging.getLogger(__name__)
+_background_tasks = set()
+
+
+def _spawn_background(coro, task_name):
+    task = asyncio.create_task(coro, name=task_name)
+    _background_tasks.add(task)
+    def _finish(done_task):
+        _background_tasks.discard(done_task)
+        if done_task.cancelled():
+            return
+        error = done_task.exception()
+        if error:
+            logger.error("Background task failed: %s", task_name, exc_info=(type(error), error, error.__traceback__))
+    task.add_done_callback(_finish)
+    return task
+
+
+async def _cleanup_batch_delivery(client, chat_id, file_message_ids, total_message_id, notice_message, group_id, key, delay):
+    await asyncio.sleep(delay)
+    try:
+        await client.delete_messages(chat_id=chat_id, message_ids=file_message_ids + [total_message_id])
+    except Exception:
+        logger.exception("Could not delete expired batch delivery for chat %s", chat_id)
+    buttons = [[InlineKeyboardButton("🚀 Get Files Again", callback_data=f"get_del_send_all_files#{group_id}#{key}")]]
+    try:
+        await notice_message.edit(
+            "🗑️ <b>Files Auto-Deleted!</b>\n\nTo protect against copyright, the files were removed. Click below to generate new delivery links.",
+            reply_markup=InlineKeyboardMarkup(buttons)
+        )
+    except Exception:
+        logger.exception("Could not update batch-delivery expiry notice for chat %s", chat_id)
 
 
 @Client.on_message(filters.command("repair_mode") & filters.incoming & filters.user(ADMINS))
@@ -231,13 +265,12 @@ async def start(client, message):
 
         time = get_readable_time(PM_FILE_DELETE_TIME)
         vp = await message.reply(f"⚠️ <b>Note:</b> These files will be auto-deleted in <b>{time}</b> to prevent copyright infringement. Please forward or download them immediately!")
-        await asyncio.sleep(PM_FILE_DELETE_TIME)
-        buttons = [[InlineKeyboardButton("🚀 Get Files Again", callback_data=f"get_del_send_all_files#{grp_id}#{key}")]] 
-        await client.delete_messages(
-            chat_id=message.chat.id,
-            message_ids=file_ids + [total_files.id]
+        _spawn_background(
+            _cleanup_batch_delivery(
+                client, message.chat.id, file_ids, total_files.id, vp, grp_id, key, PM_FILE_DELETE_TIME
+            ),
+            f"batch-delivery-cleanup-{message.from_user.id}-{key}"
         )
-        await vp.edit("🗑️ <b>Files Auto-Deleted!</b>\n\nTo protect against copyright, the files were removed. Click below to generate new delivery links.", reply_markup=InlineKeyboardMarkup(buttons))
         return
 
     parts = mc.split("_", 2)
