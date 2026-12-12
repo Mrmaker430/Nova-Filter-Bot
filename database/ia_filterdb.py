@@ -91,7 +91,7 @@ async def db_count_documents():
     return await collection.count_documents({})
 
 
-async def trigger_update_if_new(title, year):
+async def trigger_update_if_new(title, year, file_name=None, is_series=False):
     if not title:
         return
     normalized_title = str(title).strip().lower()
@@ -103,7 +103,7 @@ async def trigger_update_if_new(title, year):
         from database.users_chats_db import db
         if await db.get_movie_update():
             from utils import send_update
-            asyncio.create_task(send_update(title, year))
+            asyncio.create_task(send_update(title, year, file_name=file_name, is_series=is_series))
     except DuplicateKeyError:
         pass
 
@@ -132,13 +132,17 @@ async def save_files(media_items):
             file_name = re.sub(r"@\\w+|(_|\\-|\\.|\\+)", " ", str(media.file_name or ""))
             file_caption = re.sub(r"@\\w+|(_|\\-|\\.|\\+)", " ", str(media.caption or ""))
             parsed = PTN.parse(file_name)
+            series_match = re.search(
+                r'\bS\d{1,2}(?:\s*E\d{1,3})?\b|\bSeason\s*\d{1,2}\b',
+                file_name, re.IGNORECASE
+            )
             documents.append({'_id': file_id, 'file_name': file_name, 'file_size': media.file_size, 'caption': file_caption})
-            metadata.append((parsed.get('title'), parsed.get('year')))
+            metadata.append((parsed.get('title'), parsed.get('year'), file_name, bool(series_match)))
             statuses.append(None)
         except Exception:
             logger.exception("Could not prepare a media record for indexing")
             documents.append(None)
-            metadata.append((None, None))
+            metadata.append((None, None, None, False))
             statuses.append('err')
 
     valid_docs = [doc for doc in documents if doc is not None]
@@ -164,9 +168,9 @@ async def save_files(media_items):
     for original_index, status in zip(valid_indices, inserted):
         statuses[original_index] = status
         if status == 'suc':
-            title, year = metadata[original_index]
+            title, year, file_name, is_series = metadata[original_index]
             logger.info("Saved - %s", documents[original_index]['file_name'])
-            await trigger_update_if_new(title, year)
+            await trigger_update_if_new(title, year, file_name=file_name, is_series=is_series)
         elif status == 'dup':
             logger.info("Already Saved - %s", documents[original_index]['file_name'])
     return statuses
