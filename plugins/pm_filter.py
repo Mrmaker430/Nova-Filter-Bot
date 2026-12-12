@@ -710,6 +710,33 @@ async def advantage_spoll_choker(bot, query):
         )
 
 
+@Client.on_callback_query(filters.regex(r"^save_movie_request$"))
+async def save_movie_request_callback(client, query):
+    source = query.message.reply_to_message if query.message else None
+    requested_title = (source.text or source.caption or "").strip() if source else ""
+    if not requested_title:
+        return await query.answer("⚠️ I couldn't read your original search. Please search again and tap Notify.", show_alert=True)
+
+    saved = await db.save_movie_request(query.from_user.id, requested_title)
+    if saved:
+        await query.answer("🔔 Request saved! I'll notify you when it's uploaded.", show_alert=True)
+        try:
+            await query.message.edit_reply_markup(
+                InlineKeyboardMarkup([[
+                    InlineKeyboardButton("✅ Notification requested", callback_data="request_already_saved")
+                ]])
+            )
+        except Exception:
+            pass
+    else:
+        await query.answer("🔔 Your request is already saved. I'll notify you when it becomes available.", show_alert=True)
+
+
+@Client.on_callback_query(filters.regex(r"^request_already_saved$"))
+async def request_already_saved(client, query):
+    await query.answer("Your notification request is already saved.", show_alert=True)
+
+
 @Client.on_callback_query(filters.regex(r"^req_completed"))
 async def request_completed(client, query):
     _, req_id = query.data.split("#")
@@ -1702,7 +1729,12 @@ async def auto_filter(client, msg, s, spoll=False):
             if settings["spell_check"]:
                 await advantage_spell_chok(message, s)
             else:
-                await s.edit(f'🥲 <b>Title Not Found!</b>\n\n<blockquote>We could not locate <code>{search}</code> in our database or via Google suggestions.</blockquote>')
+                await s.edit(
+                    f'🥲 <b>Title Not Found!</b>\n\n<blockquote>We could not locate <code>{search}</code> in our database or via Google suggestions.</blockquote>',
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton("🔔 Notify me when available", callback_data="save_movie_request")
+                    ]])
+                )
             return
     else:
         settings = await get_settings(msg.message.chat.id)
@@ -1826,6 +1858,7 @@ async def advantage_spell_chok(message, s):
     try:
         movies = await get_imdb_suggestions(search)
     except:
+        btn.append([InlineKeyboardButton("🔔 Notify me when available", callback_data="save_movie_request")])
         n = await s.edit_text(text=script.NOT_FILE_TXT.format(message.from_user.mention, search), reply_markup=InlineKeyboardMarkup(btn))
         _spawn_background(
             _delete_search_result(n, message, 60),
@@ -1833,6 +1866,7 @@ async def advantage_spell_chok(message, s):
         )
         return
     if not movies:
+        btn.append([InlineKeyboardButton("🔔 Notify me when available", callback_data="save_movie_request")])
         n = await s.edit_text(text=script.NOT_FILE_TXT.format(message.from_user.mention, search), reply_markup=InlineKeyboardMarkup(btn))
         _spawn_background(
             _delete_search_result(n, message, 60),
@@ -1846,6 +1880,7 @@ async def advantage_spell_chok(message, s):
     for movie in movies:
         temp.SPELL_CHECK[movie['id']] = movie['title']
         buttons.append([InlineKeyboardButton(text=f"🎬 {movie['title']}", callback_data=f"spolling#{movie['id']}#{user}")])
+    buttons.append([InlineKeyboardButton("🔔 Notify me when available", callback_data="save_movie_request")])
     buttons.append(
         [InlineKeyboardButton("✖️ Close", callback_data="close_data")]
     )
