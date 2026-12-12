@@ -482,36 +482,39 @@ async def get_poster(query, media_type_hint=None, season_number=None):
                         "url": f"https://www.themoviedb.org/{media_type}/{tmdb_id}"
                     }
 
-    # 2. Fallback to Wikidata for Bengali films if not found on TMDB
-    try:
-        bengali_results = await search_bengali_films_wikidata(title_filter=title, year=year, with_posters=True)
-        if bengali_results:
-            b_film = bengali_results[0]
-            b_year = b_film.get("year")
-            imdb_id = b_film.get("imdb_id")
-            release_date = str(b_year) if b_year and b_year != "N/A" else "N/A"
-            film_url = f"https://www.imdb.com/title/{imdb_id}" if imdb_id and imdb_id != "N/A" else (b_film.get("wikidata_url") or "")
-            return {
-                "title": b_film.get("title") or title,
-                "tmdb_id": imdb_id if imdb_id and imdb_id != "N/A" else "N/A",
-                "kind": "movie",
-                "languages": "#Bengali",
-                "countries": "#India",
-                "release_date": release_date,
-                "year": str(b_year) if b_year and b_year != "N/A" else None,
-                "genres": "#BengaliCinema",
-                "runtime": "N/A",
-                "rating": "N/A",
-                "votes": "N/A",
-                "poster": b_film.get("poster_url"),
-                "backdrop": b_film.get("poster_url"),
-                "logo": None,
-                "plot": "N/A",
-                "url": film_url
-            }
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).warning(f"Error in Bengali film fallback: {e}")
+    # 2. Fallback to Wikidata for Bengali films if not found on TMDB.
+    # Never use a movie-only fallback for a filename identified as a TV series.
+    if media_type_hint != "tv":
+        try:
+            bengali_results = await search_bengali_films_wikidata(title_filter=title, year=year, with_posters=True)
+            bengali_results = await search_bengali_films_wikidata(title_filter=title, year=year, with_posters=True)
+            if bengali_results:
+                b_film = bengali_results[0]
+                b_year = b_film.get("year")
+                imdb_id = b_film.get("imdb_id")
+                release_date = str(b_year) if b_year and b_year != "N/A" else "N/A"
+                film_url = f"https://www.imdb.com/title/{imdb_id}" if imdb_id and imdb_id != "N/A" else (b_film.get("wikidata_url") or "")
+                return {
+                    "title": b_film.get("title") or title,
+                    "tmdb_id": imdb_id if imdb_id and imdb_id != "N/A" else "N/A",
+                    "kind": "movie",
+                    "languages": "#Bengali",
+                    "countries": "#India",
+                    "release_date": release_date,
+                    "year": str(b_year) if b_year and b_year != "N/A" else None,
+                    "genres": "#BengaliCinema",
+                    "runtime": "N/A",
+                    "rating": "N/A",
+                    "votes": "N/A",
+                    "poster": b_film.get("poster_url"),
+                    "backdrop": b_film.get("poster_url"),
+                    "logo": None,
+                    "plot": "N/A",
+                    "url": film_url
+                }
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning(f"Error in Bengali film fallback: {e}")
 
     return None
 
