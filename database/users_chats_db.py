@@ -287,7 +287,35 @@ class Database:
         await self.stg.update_one({'id': BOT_ID}, {'$set': {'REQUEST_FORCE_SUB_CHANNEL': channel}}, upsert=True)
 
     async def add_movie_req(self, req_id, user_id, movie_name):
-        await self.movie_req.insert_one({'req_id': req_id, 'user_id': user_id, 'movie_name': movie_name})
+        await self.movie_req.insert_one({'req_id': req_id, 'user_id': user_id, 'movie_name': movie_name, 'status': 'pending'})
+
+    async def save_movie_request(self, user_id, movie_name):
+        import uuid
+        movie_name = str(movie_name or '').strip()
+        if not movie_name:
+            return False
+        existing = await self.movie_req.find_one({
+            'user_id': int(user_id),
+            'movie_name_key': movie_name.casefold(),
+            'status': 'pending'
+        })
+        if existing:
+            return False
+        await self.movie_req.insert_one({
+            'req_id': uuid.uuid4().hex,
+            'user_id': int(user_id),
+            'movie_name': movie_name,
+            'movie_name_key': movie_name.casefold(),
+            'status': 'pending',
+            'created_at': datetime.utcnow()
+        })
+        return True
+
+    async def get_pending_movie_requests(self):
+        return await self.movie_req.find({'status': 'pending'}).to_list(length=None)
+
+    async def complete_movie_request(self, req_id):
+        await self.movie_req.update_one({'req_id': req_id}, {'$set': {'status': 'completed', 'completed_at': datetime.utcnow()}})
 
     async def get_movie_req(self, req_id):
         req = await self.movie_req.find_one({'req_id': req_id})
