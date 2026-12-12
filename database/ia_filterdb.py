@@ -108,6 +108,51 @@ async def trigger_update_if_new(title, year, file_name=None, file_names=None, is
         pass
 
 
+def _normalize_request_title(value):
+    return re.sub(r'[^a-z0-9]+', ' ', str(value or '').casefold()).strip()
+
+
+async def notify_matching_movie_requests(file_name):
+    """Notify pending requesters when an exactly matching title is newly indexed."""
+    try:
+        parsed_file = PTN.parse(str(file_name or ''))
+        uploaded_title = _normalize_request_title(parsed_file.get('title') or '')
+        uploaded_year = parsed_file.get('year')
+        if not uploaded_title:
+            return
+
+        from database.users_chats_db import db as user_db
+        from utils import temp
+        pending = await user_db.get_pending_movie_requests()
+        for request in pending:
+            parsed_request = PTN.parse(str(request.get('movie_name') or ''))
+            requested_title = _normalize_request_title(parsed_request.get('title') or request.get('movie_name'))
+            requested_year = parsed_request.get('year')
+            if requested_title != uploaded_title:
+                continue
+            if requested_year and uploaded_year and str(requested_year) != str(uploaded_year):
+                continue
+            try:
+                await temp.BOT.send_message(
+                    int(request['user_id']),
+                    "🎉 <b>GOOD NEWS! YOUR REQUEST IS AVAILABLE</b>\n\n"
+                    f"🎬 <b>Title:</b> {request['movie_name']}\n\n"
+                    "✅ Your requested title has been uploaded successfully.\n"
+                    f"🔎 <a href=\"https://t.me/{temp.U_NAME}\">Search now</a>\n\n"
+                    "❤️ Thank you for using our bot!",
+                    disable_web_page_preview=True
+                )
+                await user_db.complete_movie_request(request['req_id'])
+                logger.info("Fulfilled movie request %s for user %s", request['req_id'], request['user_id'])
+            except Exception:
+                logger.info(
+                    "Could not notify requester %s for %s; request remains pending",
+                    request.get('user_id'), request.get('movie_name'), exc_info=True
+                )
+    except Exception:
+        logger.exception("Automatic movie-request matching failed for %s", file_name)
+
+
 async def _insert_file_batch(target_collection, documents):
     """Insert a batch and return one status per document."""
     statuses = ['suc'] * len(documents)
@@ -171,6 +216,7 @@ async def save_files(media_items):
         if status == 'suc':
             title, year, file_name, is_series = metadata[original_index]
             logger.info("Saved - %s", documents[original_index]['file_name'])
+            await notify_matching_movie_requests(file_name)
             if title:
                 group_key = (str(title).strip().lower(), year)
                 group = update_groups.setdefault(group_key, {
