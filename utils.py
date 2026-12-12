@@ -168,7 +168,7 @@ def get_plan_name(days):
     return f"{days} Days Plan"
 
 
-async def send_update(title, year):
+async def send_update(title, year, file_name=None, is_series=False):
     if not await db.get_movie_update():
         return
     if not UPDATES_SEND_CHANNEL:
@@ -176,7 +176,25 @@ async def send_update(title, year):
     btn = [[
         InlineKeyboardButton('📥 Request from Here 📥', url=FILMS_LINK)
     ]]
-    data = await get_poster(f"{title} {year}")
+
+    raw_name = str(file_name or "")
+    season_match = re.search(
+        r'\bS(?P<s1>\d{1,2})(?:\s*E(?P<e1>\d{1,3}))?\b|\bSeason\s*(?P<s2>\d{1,2})\b',
+        raw_name, re.IGNORECASE
+    )
+    season_number = int(season_match.group("s1") or season_match.group("s2")) if season_match else None
+    episode_number = int(season_match.group("e1")) if season_match and season_match.group("e1") else None
+    qualities = list(dict.fromkeys(re.findall(
+        r'(?<!\d)(?:2160p|1440p|1080p|720p|480p|360p)(?!\d)',
+        raw_name, re.IGNORECASE
+    )))
+    qualities = ", ".join(q.lower() for q in qualities) if qualities else "N/A"
+
+    data = await get_poster(
+        f"{title} {year}",
+        media_type_hint="tv" if is_series else None,
+        season_number=season_number
+    )
     if not data:
         _year = f"({year})" if year else ""
         await temp.BOT.send_message(chat_id=UPDATES_SEND_CHANNEL, text=f"✅ New Added ✅\n\n🏷 Title: {title.title()} {_year}", reply_markup=InlineKeyboardMarkup(btn))
@@ -196,7 +214,24 @@ async def send_update(title, year):
         languages=data['languages'],
         countries=data['countries']
     )
-    
+    if data.get("kind") == "tv":
+        season_line = f"🔅 Sᴇᴀsᴏɴ: {season_number:02d}" if season_number is not None else "🔅 Sᴇᴀsᴏɴ: N/A"
+        if season_number is not None and episode_number is not None:
+            episode_line = f"🔹 Eᴘɪsᴏᴅᴇs: S{season_number:02d} : {episode_number}"
+        elif season_number is not None:
+            count = data.get("season_episode_count")
+            episode_line = (
+                f"🔹 Eᴘɪsᴏᴅᴇs: S{season_number:02d} : 1-{count}, COMBINED"
+                if count else f"🔹 Eᴘɪsᴏᴅᴇs: S{season_number:02d} : COMBINED"
+            )
+        else:
+            episode_line = "🔹 Eᴘɪsᴏᴅᴇs: N/A"
+        extra_lines = (
+            f"\n\n📌 Qᴜᴀʟɪᴛʏ: {qualities}"
+            f"\n{season_line}\n{episode_line}"
+        )
+        caption = caption.replace("</b>", f"</b>{extra_lines}", 1)
+
     is_tmdb_result = str(data.get('url') or '').startswith('https://www.themoviedb.org/')
     poster_path = await generate_poster_image(data) if is_tmdb_result else None
     photo = poster_path if poster_path else data.get('poster')
@@ -289,7 +324,7 @@ async def upload_image(file_path):
         return None
 
 
-async def get_poster(query):
+async def get_poster(query, media_type_hint=None, season_number=None):
     query = query.strip()
     
     import PTN
@@ -302,7 +337,8 @@ async def get_poster(query):
         TMDB_BASE = "https://api.themoviedb.org/3"
         timeout = aiohttp.ClientTimeout(total=10)
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            url = f"{TMDB_BASE}/search/multi"
+            search_type = "tv" if media_type_hint == "tv" else "multi"
+            url = f"{TMDB_BASE}/search/{search_type}"
             params = {
                 "api_key": TMDB_API_KEY,
                 "query": title
@@ -317,7 +353,8 @@ async def get_poster(query):
 
             results = [
                 r for r in (res.get("results", []) if res else [])
-                if r.get("media_type") in ["movie", "tv"]
+                if (r.get("media_type") in ["movie", "tv"] if search_type == "multi" else True)
+                and (media_type_hint != "tv" or search_type == "tv" or r.get("media_type") == "tv")
             ]
 
             if results:
@@ -332,7 +369,7 @@ async def get_poster(query):
 
                 data = results[0]
                 tmdb_id = data["id"]
-                media_type = data["media_type"]
+                media_type = data.get("media_type") or ("tv" if search_type == "tv" else "movie")
 
                 full_data = None
                 try:
@@ -386,6 +423,19 @@ async def get_poster(query):
                         import logging
                         logging.getLogger(__name__).error(f"Error fetching tmdb logo: {e}")
 
+                    season_episode_count = None
+                    if media_type == "tv" and season_number is not None:
+                        try:
+                            async with session.get(
+                                f"{TMDB_BASE}/tv/{tmdb_id}/season/{season_number}",
+                                params={"api_key": TMDB_API_KEY}
+                            ) as resp:
+                                if resp.status == 200:
+                                    season_info = await resp.json()
+                                    season_episode_count = len(season_info.get("episodes", [])) or None
+                        except Exception:
+                            season_episode_count = None
+
                     release_date = data.get("release_date") or data.get("first_air_date") or "N/A"
                     genres_list = data.get("genres", [])
                     genres = ", ".join([f"#{g['name'].title().replace(' ', '').replace('-', '')}" for g in genres_list]) if genres_list else "N/A"
@@ -414,6 +464,7 @@ async def get_poster(query):
                         "kind": media_type,
                         "seasons": data.get("number_of_seasons") if media_type == "tv" else None,
                         "episodes": data.get("number_of_episodes") if media_type == "tv" else None,
+                        "season_episode_count": season_episode_count,
                         "languages": languages,
                         "countries": countries,
                         "release_date": release_date,
