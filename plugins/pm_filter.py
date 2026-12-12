@@ -704,12 +704,10 @@ async def advantage_spoll_choker(bot, query):
             InlineKeyboardButton("🌐 Search Google", url=f"https://www.google.com/search?q={google_search}")
         ]]
         k = await query.message.edit(text=script.NOT_FILE_TXT.format(query.from_user.mention, search), reply_markup=InlineKeyboardMarkup(btn))
-        await asyncio.sleep(60)
-        await k.delete()
-        try:
-            await query.message.reply_to_message.delete()
-        except:
-            pass
+        _spawn_background(
+            _delete_search_result(k, original_message, 60),
+            f"no-result-cleanup-{query.message.chat.id}-{query.message.id}"
+        )
 
 
 @Client.on_callback_query(filters.regex(r"^req_completed"))
@@ -1829,21 +1827,17 @@ async def advantage_spell_chok(message, s):
         movies = await get_imdb_suggestions(search)
     except:
         n = await s.edit_text(text=script.NOT_FILE_TXT.format(message.from_user.mention, search), reply_markup=InlineKeyboardMarkup(btn))
-        await asyncio.sleep(60)
-        await n.delete()
-        try:
-            await message.delete()
-        except:
-            pass
+        _spawn_background(
+            _delete_search_result(n, message, 60),
+            f"spellcheck-empty-cleanup-{message.chat.id}-{message.id}"
+        )
         return
     if not movies:
         n = await s.edit_text(text=script.NOT_FILE_TXT.format(message.from_user.mention, search), reply_markup=InlineKeyboardMarkup(btn))
-        await asyncio.sleep(60)
-        await n.delete()
-        try:
-            await message.delete()
-        except:
-            pass
+        _spawn_background(
+            _delete_search_result(n, message, 60),
+            f"spellcheck-empty-cleanup-{message.chat.id}-{message.id}"
+        )
         return
 
     user = message.from_user.id if message.from_user else 0
@@ -1856,10 +1850,8 @@ async def advantage_spell_chok(message, s):
         [InlineKeyboardButton("✖️ Close", callback_data="close_data")]
     )
     s = await s.edit_text(text=f"👋 <b>Hello {message.from_user.mention},</b>\n\n<blockquote>🥲 I couldn't find exactly <b>{search}</b> in our current database!</blockquote>\n\n💡 <b>Did you mean one of these titles below?</b> 👇", reply_markup=InlineKeyboardMarkup(buttons))
-    await asyncio.sleep(300)
-    await s.delete()
-    try:
-        await message.delete()
-    except:
-        pass
+    _spawn_background(
+        _delete_search_result(s, message, 300),
+        f"spellcheck-menu-cleanup-{message.chat.id}-{message.id}"
+    )
 
