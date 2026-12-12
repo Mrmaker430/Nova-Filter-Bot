@@ -179,12 +179,27 @@ async def send_update(title, year, file_name=None, file_names=None, is_series=Fa
 
     raw_names = file_names or ([file_name] if file_name else [])
     raw_name = " ".join(str(name or "") for name in raw_names)
-    season_match = re.search(
-        r'\bS(?P<s1>\d{1,2})(?:\s*E(?P<e1>\d{1,3}))?\b|\bSeason\s*(?P<s2>\d{1,2})\b',
-        raw_name, re.IGNORECASE
-    )
-    season_number = int(season_match.group("s1") or season_match.group("s2")) if season_match else None
-    episode_number = int(season_match.group("e1")) if season_match and season_match.group("e1") else None
+
+    # Collect episode numbers separately for every season represented in this upload batch.
+    season_episodes = {}
+    season_only_numbers = set()
+    for name in raw_names:
+        name = str(name or "")
+        for match in re.finditer(
+            r'\bS(?P<season>\d{1,2})\s*E(?P<episode>\d{1,3})\b',
+            name, re.IGNORECASE
+        ):
+            season = int(match.group("season"))
+            episode = int(match.group("episode"))
+            season_episodes.setdefault(season, set()).add(episode)
+        for match in re.finditer(
+            r'\bS(?P<season>\d{1,2})(?!\s*E\d)|\bSeason\s*(?P<season_word>\d{1,2})\b',
+            name, re.IGNORECASE
+        ):
+            season_only_numbers.add(int(match.group("season") or match.group("season_word")))
+
+    season_numbers = sorted(set(season_episodes) | season_only_numbers)
+    season_number = season_numbers[0] if season_numbers else None
     qualities = list(dict.fromkeys(re.findall(
         r'(?<!\d)(?:2160p|1440p|1080p|720p|480p|360p)(?!\d)',
         raw_name, re.IGNORECASE
@@ -216,17 +231,42 @@ async def send_update(title, year, file_name=None, file_names=None, is_series=Fa
         countries=data['countries']
     )
     if data.get("kind") == "tv":
-        season_line = f"🔅 Sᴇᴀsᴏɴ: {season_number:02d}" if season_number is not None else "🔅 Sᴇᴀsᴏɴ: N/A"
-        if season_number is not None and episode_number is not None:
-            episode_line = f"🔹 Eᴘɪsᴏᴅᴇs: S{season_number:02d} : {episode_number}"
-        elif season_number is not None:
-            count = data.get("season_episode_count")
-            episode_line = (
-                f"🔹 Eᴘɪsᴏᴅᴇs: S{season_number:02d} : 1-{count}, COMBINED"
-                if count else f"🔹 Eᴘɪsᴏᴅᴇs: S{season_number:02d} : COMBINED"
-            )
-        else:
-            episode_line = "🔹 Eᴘɪsᴏᴅᴇs: N/A"
+        season_line = (
+            "🔅 Sᴇᴀsᴏɴ: " + ", ".join(f"{season:02d}" for season in season_numbers)
+            if season_numbers else "🔅 Sᴇᴀsᴏɴ: N/A"
+        )
+
+        episode_parts = []
+        for season in season_numbers:
+            episodes = sorted(season_episodes.get(season, set()))
+            if episodes:
+                # Display contiguous episode coverage as a range; preserve gaps as separate ranges.
+                ranges = []
+                start = previous = episodes[0]
+                for episode in episodes[1:]:
+                    if episode == previous + 1:
+                        previous = episode
+                        continue
+                    ranges.append((start, previous))
+                    start = previous = episode
+                ranges.append((start, previous))
+                formatted_ranges = [
+                    str(first) if first == last else f"{first} - {last}"
+                    for first, last in ranges
+                ]
+                episode_parts.append(f"S{season:02d} : " + ", ".join(formatted_ranges))
+            else:
+                # Season-only / complete-pack filenames retain the TMDb fallback.
+                count = data.get("season_episode_count") if season == season_number else None
+                episode_parts.append(
+                    f"S{season:02d} : 1 - {count}, COMBINED"
+                    if count else f"S{season:02d} : COMBINED"
+                )
+
+        episode_line = (
+            "🔹 Eᴘɪsᴏᴅᴇs: " + ", ".join(episode_parts)
+            if episode_parts else "🔹 Eᴘɪsᴏᴅᴇs: N/A"
+        )
         extra_lines = (
             f"\n\n📌 Qᴜᴀʟɪᴛʏ: {qualities}"
             f"\n{season_line}\n{episode_line}"
