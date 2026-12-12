@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 from time import time as time_now
 import math, os
@@ -21,6 +22,43 @@ SELECT = {}
 FILES= {}
 ALL_FILES={}
 QUERY_CACHE = {}
+
+logger = logging.getLogger(__name__)
+_background_tasks = set()
+
+
+def _spawn_background(coro, task_name):
+    task = asyncio.create_task(coro, name=task_name)
+    _background_tasks.add(task)
+    def _finish(done_task):
+        _background_tasks.discard(done_task)
+        if done_task.cancelled():
+            return
+        error = done_task.exception()
+        if error:
+            logger.error("Background task failed: %s", task_name, exc_info=(type(error), error, error.__traceback__))
+    task.add_done_callback(_finish)
+    return task
+
+
+async def _delete_search_result(result_message, source_message, delay):
+    await asyncio.sleep(delay)
+    try:
+        await result_message.delete()
+    except Exception:
+        logger.debug("Could not delete expired search result", exc_info=True)
+    try:
+        await source_message.delete()
+    except Exception:
+        logger.debug("Could not delete source search message", exc_info=True)
+
+
+def _cache_search_result(cache_key, files, max_entries=128):
+    if cache_key in QUERY_CACHE:
+        QUERY_CACHE.pop(cache_key, None)
+    elif len(QUERY_CACHE) >= max_entries:
+        QUERY_CACHE.pop(next(iter(QUERY_CACHE)))
+    QUERY_CACHE[cache_key] = files
 
 
 def clean_filename_for_matching(filename: str) -> str:
@@ -1661,7 +1699,7 @@ async def auto_filter(client, msg, s, spoll=False):
             files = QUERY_CACHE[cache_key]
         else:
             files = await get_search_results(search)
-            QUERY_CACHE[cache_key] = files
+            _cache_search_result(cache_key, files)
         if not files:
             if settings["spell_check"]:
                 await advantage_spell_chok(message, s)
@@ -1674,7 +1712,7 @@ async def auto_filter(client, msg, s, spoll=False):
         search, files = spoll
         cache_key = search.lower()
         if cache_key not in QUERY_CACHE:
-            QUERY_CACHE[cache_key] = files
+            _cache_search_result(cache_key, files)
     
     key = f"{message.chat.id}-{message.id}"
     FILES[key] = files
@@ -1762,30 +1800,24 @@ async def auto_filter(client, msg, s, spoll=False):
         try:
             k = await message.reply_photo(photo=imdb.get('poster'), caption=cap[:1024] + files_link + del_msg, reply_markup=InlineKeyboardMarkup(btn), parse_mode=enums.ParseMode.HTML)
             if settings["auto_delete"]:
-                await asyncio.sleep(auto_del_time)
-                await k.delete()
-                try:
-                    await message.delete()
-                except:
-                    pass
+                _spawn_background(
+                    _delete_search_result(k, message, auto_del_time),
+                    f"search-auto-delete-{message.chat.id}-{message.id}"
+                )
         except Exception as e:
             k = await message.reply_text(cap + files_link + del_msg, reply_markup=InlineKeyboardMarkup(btn), link_preview_options=LinkPreviewOptions(is_disabled=True), parse_mode=enums.ParseMode.HTML)
             if settings["auto_delete"]:
-                await asyncio.sleep(auto_del_time)
-                await k.delete()
-                try:
-                    await message.delete()
-                except:
-                    pass
+                _spawn_background(
+                    _delete_search_result(k, message, auto_del_time),
+                    f"search-auto-delete-{message.chat.id}-{message.id}"
+                )
     else:
         k = await s.edit_text(cap + files_link + del_msg, reply_markup=InlineKeyboardMarkup(btn), link_preview_options=LinkPreviewOptions(is_disabled=True), parse_mode=enums.ParseMode.HTML)
         if settings["auto_delete"]:
-            await asyncio.sleep(auto_del_time)
-            await k.delete()
-            try:
-                await message.delete()
-            except:
-                pass
+            _spawn_background(
+                _delete_search_result(k, message, auto_del_time),
+                f"search-auto-delete-{message.chat.id}-{message.id}"
+            )
 
 async def advantage_spell_chok(message, s):
     search = message.text
