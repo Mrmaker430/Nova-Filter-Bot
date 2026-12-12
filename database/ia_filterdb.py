@@ -91,7 +91,7 @@ async def db_count_documents():
     return await collection.count_documents({})
 
 
-async def trigger_update_if_new(title, year, file_name=None, is_series=False):
+async def trigger_update_if_new(title, year, file_name=None, file_names=None, is_series=False):
     if not title:
         return
     normalized_title = str(title).strip().lower()
@@ -103,7 +103,7 @@ async def trigger_update_if_new(title, year, file_name=None, is_series=False):
         from database.users_chats_db import db
         if await db.get_movie_update():
             from utils import send_update
-            asyncio.create_task(send_update(title, year, file_name=file_name, is_series=is_series))
+            asyncio.create_task(send_update(title, year, file_name=file_name, file_names=file_names, is_series=is_series))
     except DuplicateKeyError:
         pass
 
@@ -165,14 +165,29 @@ async def save_files(media_items):
         logger.exception("Primary database batch insert failed")
         inserted = ['err'] * len(valid_docs)
 
+    update_groups = {}
     for original_index, status in zip(valid_indices, inserted):
         statuses[original_index] = status
         if status == 'suc':
             title, year, file_name, is_series = metadata[original_index]
             logger.info("Saved - %s", documents[original_index]['file_name'])
-            await trigger_update_if_new(title, year, file_name=file_name, is_series=is_series)
+            if title:
+                group_key = (str(title).strip().lower(), year)
+                group = update_groups.setdefault(group_key, {
+                    "title": title, "year": year, "file_names": [], "is_series": False
+                })
+                group["file_names"].append(file_name)
+                group["is_series"] = group["is_series"] or is_series
         elif status == 'dup':
             logger.info("Already Saved - %s", documents[original_index]['file_name'])
+
+    for group in update_groups.values():
+        await trigger_update_if_new(
+            group["title"],
+            group["year"],
+            file_names=group["file_names"],
+            is_series=group["is_series"]
+        )
     return statuses
 
 
