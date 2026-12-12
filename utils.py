@@ -168,7 +168,7 @@ def get_plan_name(days):
     return f"{days} Days Plan"
 
 
-async def send_update(title, year, file_name=None, is_series=False):
+async def send_update(title, year, file_name=None, file_names=None, is_series=False):
     if not await db.get_movie_update():
         return
     if not UPDATES_SEND_CHANNEL:
@@ -177,7 +177,8 @@ async def send_update(title, year, file_name=None, is_series=False):
         InlineKeyboardButton('📥 Request from Here 📥', url=FILMS_LINK)
     ]]
 
-    raw_name = str(file_name or "")
+    raw_names = file_names or ([file_name] if file_name else [])
+    raw_name = " ".join(str(name or "") for name in raw_names)
     season_match = re.search(
         r'\bS(?P<s1>\d{1,2})(?:\s*E(?P<e1>\d{1,3}))?\b|\bSeason\s*(?P<s2>\d{1,2})\b',
         raw_name, re.IGNORECASE
