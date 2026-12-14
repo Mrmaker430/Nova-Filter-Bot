@@ -300,53 +300,48 @@ async def next_page(bot, query):
         off_set = offset - MAX_BTN
         
     if total <= MAX_BTN:
-        btn.append(
-            [InlineKeyboardButton("🚫 No More Pages", callback_data="buttons")]
-        )
+        page_buttons = [InlineKeyboardButton("🚫 No More Pages", callback_data="buttons", style=enums.ButtonStyle.DANGER)]
     elif n_offset == 0:
-        btn.append(
-            [InlineKeyboardButton("🔙 Back", callback_data=f"next_{req}_{key}_{off_set}"),
-             InlineKeyboardButton(f"{math.ceil(int(offset) / MAX_BTN) + 1}/{math.ceil(total / MAX_BTN)}", callback_data="buttons")]
-        )
+        page_buttons = [
+            InlineKeyboardButton("🔙 Back", callback_data=f"next_{req}_{key}_{off_set}"),
+            InlineKeyboardButton(f"{math.ceil(int(offset) / MAX_BTN) + 1}/{math.ceil(total / MAX_BTN)}", callback_data="buttons")
+        ]
     elif off_set is None:
-        btn.append(
-            [InlineKeyboardButton(f"{math.ceil(int(offset) / MAX_BTN) + 1}/{math.ceil(total / MAX_BTN)}", callback_data="buttons"),
-             InlineKeyboardButton("⏭️ Next", callback_data=f"next_{req}_{key}_{n_offset}")])
+        page_buttons = [
+            InlineKeyboardButton(f"{math.ceil(int(offset) / MAX_BTN) + 1}/{math.ceil(total / MAX_BTN)}", callback_data="buttons"),
+            InlineKeyboardButton("⏭️ Next", callback_data=f"next_{req}_{key}_{n_offset}")
+        ]
     else:
-        btn.append(
-            [
-                InlineKeyboardButton("🔙 Back", callback_data=f"next_{req}_{key}_{off_set}"),
-                InlineKeyboardButton(f"{math.ceil(int(offset) / MAX_BTN) + 1}/{math.ceil(total / MAX_BTN)}", callback_data="buttons"),
-                InlineKeyboardButton("⏭️ Next", callback_data=f"next_{req}_{key}_{n_offset}")
-            ]
-        )
+        page_buttons = [
+            InlineKeyboardButton("🔙 Back", callback_data=f"next_{req}_{key}_{off_set}"),
+            InlineKeyboardButton(f"{math.ceil(int(offset) / MAX_BTN) + 1}/{math.ceil(total / MAX_BTN)}", callback_data="buttons"),
+            InlineKeyboardButton("⏭️ Next", callback_data=f"next_{req}_{key}_{n_offset}")
+        ]
 
     lang = "🌐 Language" if select.get('lang', 'any') == 'any' else f"✔️ {select['lang'].title()}"
     qual = "💎 Quality" if select.get('qual', 'any') == 'any' else f"✔️ {select['qual'].title()}"
     seas = "📁 Season" if select.get('season', 'any') == 'any' else f"✔️ Season {select['season']}"
     epis = "🎬 Episode" if select.get('episode', 'any') == 'any' else f"✔️ Episode {select['episode']}"
-    btn.insert(0,
-                [InlineKeyboardButton(lang, callback_data=f"languages#{key}#{req}#{offset}"),
-                InlineKeyboardButton(qual, callback_data=f"quality#{key}#{req}#{offset}")]
-            )
-    btn.insert(1,
-                [InlineKeyboardButton(seas, callback_data=f"season#{key}#{req}#{offset}"),
-                InlineKeyboardButton(epis, callback_data=f"episode#{key}#{req}#{offset}")]
-            )
 
     if settings['shortlink'] and not await is_premium(query.from_user.id, bot):
-        btn.insert(2,
-            [InlineKeyboardButton("⚡ Send All", url=await get_shortlink(settings['url'], settings['api'], f'https://t.me/{temp.U_NAME}?start=all_{query.message.chat.id}_{key}')),
-             InlineKeyboardButton(settings['tutorial_name'], url=settings['tutorial'])]
-        )
+        send_all_button = InlineKeyboardButton("⚡ Send All", url=await get_shortlink(settings['url'], settings['api'], f'https://t.me/{temp.U_NAME}?start=all_{query.message.chat.id}_{key}'))
     else:
-        btn.insert(2,
-            [InlineKeyboardButton("⚡ Send All", callback_data=f"send_all#{key}#{req}"),
-             InlineKeyboardButton(settings['tutorial_name'], url=settings['tutorial'])]
-        )
-    btn.append(
-        [InlineKeyboardButton('💎 Buy Premium', url=f"https://t.me/{temp.U_NAME}?start=premium")]
-    )
+        send_all_button = InlineKeyboardButton("⚡ Send All", callback_data=f"send_all#{key}#{req}")
+
+    btn.insert(0, [
+        InlineKeyboardButton(lang, callback_data=f"languages#{key}#{req}#{offset}"),
+        InlineKeyboardButton(qual, callback_data=f"quality#{key}#{req}#{offset}"),
+        send_all_button
+    ])
+    btn.insert(1, [
+        InlineKeyboardButton(seas, callback_data=f"season#{key}#{req}#{offset}"),
+        InlineKeyboardButton(epis, callback_data=f"episode#{key}#{req}#{offset}"),
+        InlineKeyboardButton(settings['tutorial_name'], url=settings['tutorial'])
+    ])
+    btn.append([
+        InlineKeyboardButton('💎 Buy Premium', url=f"https://t.me/{temp.U_NAME}?start=premium", style=enums.ButtonStyle.SUCCESS)
+    ])
+    btn.append(page_buttons)
 
     await query.message.edit_text(cap + files_link + del_msg, reply_markup=InlineKeyboardMarkup(btn), link_preview_options=LinkPreviewOptions(is_disabled=True), parse_mode=enums.ParseMode.HTML)
 
@@ -1769,37 +1764,34 @@ async def auto_filter(client, msg, s, spoll=False):
         ]   
 
     if offset != 0:
-        btn.append(
-            [InlineKeyboardButton(text=f"1/{math.ceil(int(total_results) / MAX_BTN)}", callback_data="buttons"),
-             InlineKeyboardButton(text="⏭️ Next", callback_data=f"next_{req}_{key}_{offset}")]
-        )
+        page_buttons = [
+            InlineKeyboardButton(text=f"1/{math.ceil(int(total_results) / MAX_BTN)}", callback_data="buttons"),
+            InlineKeyboardButton(text="⏭️ Next", callback_data=f"next_{req}_{key}_{offset}")
+        ]
     else:
-        btn.append(
-            [InlineKeyboardButton("🚫 No More Pages", callback_data="buttons")]
-        )
-    
-    btn.insert(0,
-                [InlineKeyboardButton("🌐 Language", callback_data=f"languages#{key}#{req}#{offset}"),
-                InlineKeyboardButton("💎 Quality", callback_data=f"quality#{key}#{req}#{offset}")]
-            )
-    btn.insert(1,
-                [InlineKeyboardButton("📁 Season", callback_data=f"season#{key}#{req}#{offset}"),
-                InlineKeyboardButton("🎬 Episode", callback_data=f"episode#{key}#{req}#{offset}")]
-            )
+        page_buttons = [
+            InlineKeyboardButton("🚫 No More Pages", callback_data="buttons", style=enums.ButtonStyle.DANGER)
+        ]
 
     if settings['shortlink'] and not await is_premium(message.from_user.id, client):
-        btn.insert(2,
-            [InlineKeyboardButton("⚡ Send All", url=await get_shortlink(settings['url'], settings['api'], f'https://t.me/{temp.U_NAME}?start=all_{message.chat.id}_{key}')),
-             InlineKeyboardButton(settings['tutorial_name'], url=settings['tutorial'])]
-        )
+        send_all_button = InlineKeyboardButton("⚡ Send All", url=await get_shortlink(settings['url'], settings['api'], f'https://t.me/{temp.U_NAME}?start=all_{message.chat.id}_{key}'))
     else:
-        btn.insert(2,
-            [InlineKeyboardButton("⚡ Send All", callback_data=f"send_all#{key}#{req}"),
-             InlineKeyboardButton(settings['tutorial_name'], url=settings['tutorial'])]
-        )
-    btn.append(
-        [InlineKeyboardButton('💎 Buy Premium', url=f"https://t.me/{temp.U_NAME}?start=premium")]
-    )
+        send_all_button = InlineKeyboardButton("⚡ Send All", callback_data=f"send_all#{key}#{req}")
+
+    btn.insert(0, [
+        InlineKeyboardButton("🌐 Language", callback_data=f"languages#{key}#{req}#{offset}"),
+        InlineKeyboardButton("💎 Quality", callback_data=f"quality#{key}#{req}#{offset}"),
+        send_all_button
+    ])
+    btn.insert(1, [
+        InlineKeyboardButton("📁 Season", callback_data=f"season#{key}#{req}#{offset}"),
+        InlineKeyboardButton("🎬 Episode", callback_data=f"episode#{key}#{req}#{offset}"),
+        InlineKeyboardButton(settings['tutorial_name'], url=settings['tutorial'])
+    ])
+    btn.append([
+        InlineKeyboardButton('💎 Buy Premium', url=f"https://t.me/{temp.U_NAME}?start=premium", style=enums.ButtonStyle.SUCCESS)
+    ])
+    btn.append(page_buttons)
 
     imdb = await get_poster(search) if settings["imdb"] else None
     TEMPLATE = settings['template']
