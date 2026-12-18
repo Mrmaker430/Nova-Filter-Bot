@@ -248,7 +248,7 @@ async def get_search_results(query):
     if not query:
         recent_limit = 100  # default limit for fetching recently added files
         results = []
-        
+
         cursor1 = collection.find({}).sort("_id", -1).limit(recent_limit)
         docs1 = await cursor1.to_list(length=recent_limit)
         results.extend(docs1)
@@ -263,40 +263,69 @@ async def get_search_results(query):
 
     import PTN
     import re
-    parsed = PTN.parse(query)
-    title = parsed.get("title", query).strip()
+
+    # Explicitly recognize season-only and season+episode searches such as:
+    # "Dark S02", "Dark Season 2", "Dark S02E03".
+    # PTN does not consistently extract a season when the query ends at S01/S02.
+    season_query = re.search(
+        r'(?i)(?:^|\s)(?:s|season)\s*0*(\d{1,2})'
+        r'(?:\s*e(?:p|pisode)?\s*0*(\d{1,4}))?\s*$',
+        query
+    )
+    query_season = int(season_query.group(1)) if season_query else None
+    query_episode = int(season_query.group(2)) if season_query and season_query.group(2) else None
+
+    title_query = query[:season_query.start()].strip() if season_query else query
+    parsed = PTN.parse(title_query or query)
+    title = (parsed.get("title") or title_query or query).strip()
 
     title_words = [re.escape(word) for word in title.split()]
+    if not title_words:
+        return []
+
     raw_pattern = r'[\s\.\+\-_]+'.join(title_words) if len(title_words) > 1 else r'\b' + re.escape(title) + r'\b'
-    
+
     and_conditions = [{"$regex": raw_pattern, "$options": "i"}]
-    
-    if parsed.get("year"):
-        and_conditions.append({"$regex": rf"\b{parsed['year']}\b", "$options": "i"})
-    if parsed.get("season"):
-        and_conditions.append({"$regex": rf"\b(s|season)[\s\.\-_]*0?{parsed['season']}\b", "$options": "i"})
-    if parsed.get("episode"):
-        and_conditions.append({"$regex": rf"\b(e|episode|ep)[\s\.\-_]*0?{parsed['episode']}\b", "$options": "i"})
+
+    year = parsed.get("year")
+    season = query_season if query_season is not None else parsed.get("season")
+    episode = query_episode if query_episode is not None else parsed.get("episode")
+
+    if year:
+        and_conditions.append({"$regex": rf"\b{re.escape(str(year))}\b", "$options": "i"})
+
+    if season is not None:
+        season_number = int(season)
+        # The character after S02 may be E in filenames like S02E01,
+        # so use a non-digit lookahead instead of requiring a word boundary.
+        and_conditions.append({
+            "$regex": rf"(?i)(?:^|[^a-z0-9])(?:s|season)[\s\.\-_]*0*{season_number}(?=$|[^0-9])"
+        })
+
+    if episode is not None:
+        and_conditions.append({
+            "$regex": rf"(?i)(?:^|[^a-z0-9])(?:e|episode|ep)[\s\.\-_]*0*{int(episode)}(?=$|[^0-9])"
+        })
     if parsed.get("language"):
-        and_conditions.append({"$regex": rf"\b{parsed['language']}\b", "$options": "i"})
+        and_conditions.append({"$regex": rf"\b{re.escape(str(parsed['language']))}\b", "$options": "i"})
     if parsed.get("resolution"):
-        and_conditions.append({"$regex": rf"\b{parsed['resolution']}\b", "$options": "i"})
+        and_conditions.append({"$regex": rf"\b{re.escape(str(parsed['resolution']))}\b", "$options": "i"})
     if parsed.get("quality"):
-        and_conditions.append({"$regex": rf"\b{parsed['quality']}\b", "$options": "i"})
+        and_conditions.append({"$regex": rf"\b{re.escape(str(parsed['quality']))}\b", "$options": "i"})
     if parsed.get("codec"):
-        and_conditions.append({"$regex": rf"\b{parsed['codec']}\b", "$options": "i"})
-    
+        and_conditions.append({"$regex": rf"\b{re.escape(str(parsed['codec']))}\b", "$options": "i"})
+
     db_query_list = [{"file_name": cond} for cond in and_conditions]
     search_filter = {"$or": [{"$and": db_query_list}]}
-    
+
     if USE_CAPTION_FILTER:
         caption_query_list = [{"caption": cond} for cond in and_conditions]
         search_filter["$or"].append({"$and": caption_query_list})
 
     results = []
-    
+
     cursor1 = collection.find(search_filter)
-    docs1 = await cursor1.to_list(length=None) 
+    docs1 = await cursor1.to_list(length=None)
     results.extend(docs1)
 
     if SECOND_FILES_DATABASE_URL and second_collection is not None:
@@ -305,7 +334,6 @@ async def get_search_results(query):
         results.extend(docs2)
 
     return results
-
 
 async def delete_all_files():
     """Delete every indexed file from both configured file databases."""
