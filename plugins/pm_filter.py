@@ -1710,12 +1710,10 @@ async def auto_filter(client, msg, s, spoll=False):
         message = msg
         settings = await get_settings(message.chat.id)
         search = re.sub(r"\s+", " ", re.sub(r"[-:\"';!]", " ", message.text)).strip()
-        cache_key = search.lower()
-        if cache_key in QUERY_CACHE:
-            files = QUERY_CACHE[cache_key]
-        else:
-            files = await get_search_results(search)
-            _cache_search_result(cache_key, files)
+        # Always read current indexed records from MongoDB. Cached search
+        # results can contain file IDs that were deleted or replaced since
+        # the previous search, causing the bot to offer obsolete files.
+        files = await get_search_results(search)
         if not files:
             if settings["spell_check"]:
                 await advantage_spell_chok(message, s)
