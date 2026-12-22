@@ -3,7 +3,7 @@ import time
 import asyncio
 from pyrogram import Client, filters, enums
 from pyrogram.errors import FloodWait, MessageNotModified
-from info import ADMINS, INDEX_EXTENSIONS
+from info import ADMINS, INDEX_EXTENSIONS, INDEX_CHANNELS
 from database.ia_filterdb import save_files
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from utils import temp, get_readable_time
@@ -144,7 +144,27 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip):
                 elif not (str(media.file_name).lower()).endswith(tuple(INDEX_EXTENSIONS)):
                     unsupported += 1
                     continue
-                media.caption = message.caption
+                # Manual indexing must not alter channels outside INDEX_CHANNELS.
+                indexed_channel_ids = {
+                    int(channel_id) for channel_id in INDEX_CHANNELS
+                    if str(channel_id).lstrip("-").isdigit()
+                }
+                if message.chat and message.chat.id in indexed_channel_ids:
+                    clean_caption = str(media.file_name)[:1024]
+                    try:
+                        if message.caption != clean_caption:
+                            await message.edit_caption(
+                                caption=clean_caption,
+                                parse_mode=enums.ParseMode.DISABLED
+                            )
+                    except Exception:
+                        import logging
+                        logging.getLogger(__name__).warning(
+                            "Could not clean caption for indexed channel message %s; continuing indexing.",
+                            message.id,
+                            exc_info=True
+                        )
+                media.caption = str(media.file_name)
                 pending_media.append(media)
                 if len(pending_media) >= 50:
                     await flush_pending()
