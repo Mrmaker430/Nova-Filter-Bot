@@ -46,6 +46,8 @@ class Bot(Client):
             plugins={"root": "plugins"}
         )
         self.listeners = {}
+        self._repair_mode_cache = False
+        self._repair_mode_checked = 0
         self.add_handler(ErrorHandler(self._error_handler))
         self.add_handler(MessageHandler(self._repair_mode_message_handler), group=-2)
         self.add_handler(CallbackQueryHandler(self._repair_mode_cb_handler), group=-2)
@@ -61,15 +63,27 @@ class Bot(Client):
             exc_info=(type(exception), exception, exception.__traceback__)
         )
 
+    async def _is_repair_mode(self):
+        # Cache briefly so MongoDB outages do not stall every incoming update.
+        now = time.monotonic()
+        if now - self._repair_mode_checked < 10:
+            return self._repair_mode_cache
+        try:
+            self._repair_mode_cache = await asyncio.wait_for(db.get_repair_mode(), timeout=5)
+        except Exception:
+            logger.warning("Could not read repair-mode setting from MongoDB; using cached value.", exc_info=True)
+        self._repair_mode_checked = now
+        return self._repair_mode_cache
+
     async def _repair_mode_message_handler(self, client: Client, message: types.Message):
-        if await db.get_repair_mode():
+        if await self._is_repair_mode():
             if message.from_user and message.from_user.id in ADMINS:
                 return
-            await message.reply("🛠️ <b>System Under Maintenance!</b>\n\n<blockquote>⚙️ Our bot is currently undergoing scheduled maintenance or repair mode. We will be back online shortly!</blockquote>")
+            await message.reply("🛠️ <b>System Under Maintenance!</b>\\n\\n<blockquote>⚙️ Our bot is currently undergoing scheduled maintenance or repair mode. We will be back online shortly!</blockquote>")
             raise StopPropagation
-            
+
     async def _repair_mode_cb_handler(self, client: Client, query: types.CallbackQuery):
-        if await db.get_repair_mode():
+        if await self._is_repair_mode():
             if query.from_user and query.from_user.id in ADMINS:
                 return
             await query.answer("🛠️ System Under Maintenance! Our bot is currently undergoing scheduled repairs.", show_alert=True)
