@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 def clean_file_name(value):
     """Remove configured promotional words and links while preserving the extension."""
     name = str(value or "").strip()
-    name = re.sub(r"(?i)(?:https?://|www\\.)\\S+", " ", name)
+    name = re.sub(r"(?i)(?:https?://|www\.)\S+", " ", name)
     name = re.sub(r"(?<![A-Za-z0-9_])@[A-Za-z0-9_]{3,}", " ", name)
     stem, extension = os.path.splitext(name)
     for word in BAD_WORDS:
@@ -25,8 +25,8 @@ def clean_file_name(value):
             rf"(?i)(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])",
             " ", stem
         )
-    stem = re.sub(r"[._+\\-]+", " ", stem)
-    stem = re.sub(r"\\s+", " ", stem).strip(" ._-+")
+    stem = re.sub(r"[._+\-]+", " ", stem)
+    stem = re.sub(r"\s+", " ", stem).strip(" ._-+")
     return f"{stem}{extension.lower()}" if stem else f"file{extension.lower()}"
 
 client = AsyncIOMotorClient(FILES_DATABASE_URL)
@@ -191,7 +191,7 @@ async def save_files(media_items):
     for media in media_items:
         try:
             file_id = unpack_new_file_id(media.file_id)
-            file_name = re.sub(r"@\\w+|(_|\\-|\\.|\\+)", " ", clean_file_name(media.file_name))
+            file_name = re.sub(r"@\w+|(_|\-|\.|\+)", " ", clean_file_name(media.file_name))
             file_caption = file_name
             parsed = PTN.parse(file_name)
             series_match = re.search(
