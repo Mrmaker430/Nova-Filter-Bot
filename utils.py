@@ -365,6 +365,105 @@ async def upload_image(file_path):
         return None
 
 
+
+# Short-lived cache for the IMDb search endpoint. It is only consulted when
+# TMDb is missing a match or one of the fields exposed by the IMDb endpoint.
+_IMDB_FALLBACK_CACHE = {}
+
+
+async def _search_imdb_fallback(title, year=None, media_type_hint=None):
+    """Return the closest IMDb suggestion for a title, or None if it is unsafe to match."""
+    import difflib
+    import logging
+
+    def normalize(value):
+        return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+    cache_key = (normalize(title), str(year or ""), media_type_hint or "")
+    now = asyncio.get_running_loop().time()
+    cached = _IMDB_FALLBACK_CACHE.get(cache_key)
+    if cached and now - cached[0] < 900:
+        return cached[1]
+
+    endpoint = "https://imdb-api-web.mrrobot4433.workers.dev/search"
+    timeout = aiohttp.ClientTimeout(total=7, connect=3)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(endpoint, params={"query": title}) as response:
+                if response.status != 200:
+                    return None
+                payload = await response.json(content_type=None)
+
+        candidates = payload.get("results", []) if isinstance(payload, dict) else []
+        wanted = normalize(title)
+        ranked = []
+        for item in candidates:
+            candidate_title = item.get("title")
+            imdb_id = item.get("id")
+            if not candidate_title or not imdb_id:
+                continue
+
+            item_type = str(item.get("type") or "").lower()
+            item_is_tv = item_type.startswith("tv") and item_type != "tvmovie"
+            if media_type_hint == "tv" and not item_is_tv:
+                continue
+            if media_type_hint != "tv" and item_is_tv:
+                continue
+
+            candidate_norm = normalize(candidate_title)
+            similarity = difflib.SequenceMatcher(None, wanted, candidate_norm).ratio()
+            if candidate_norm == wanted:
+                similarity = 1.0
+            elif wanted and (wanted in candidate_norm or candidate_norm in wanted):
+                similarity = max(similarity, 0.88)
+            if similarity < 0.82:
+                continue
+
+            candidate_year = item.get("year")
+            year_match = bool(year and candidate_year and str(candidate_year) == str(year))
+            year_penalty = bool(year and candidate_year and not year_match)
+            ranked.append((similarity + (0.08 if year_match else 0) - (0.12 if year_penalty else 0), item))
+
+        if not ranked:
+            _IMDB_FALLBACK_CACHE[cache_key] = (now, None)
+            return None
+
+        ranked.sort(key=lambda entry: entry[0], reverse=True)
+        item = ranked[0][1]
+        image_url = item.get("image_large") or item.get("image")
+        item_type = str(item.get("type") or "").lower()
+        kind = "tv" if item_type.startswith("tv") and item_type != "tvmovie" else "movie"
+        item_year = item.get("year")
+        result = {
+            "title": item.get("title") or title,
+            "tmdb_id": item.get("id") or "N/A",
+            "imdb_id": item.get("id"),
+            "kind": kind,
+            "seasons": None,
+            "episodes": None,
+            "season_episode_count": None,
+            "languages": "N/A",
+            "countries": "N/A",
+            "release_date": str(item_year) if item_year else "N/A",
+            "year": str(item_year) if item_year else None,
+            "genres": "N/A",
+            "runtime": "N/A",
+            "rating": "N/A",
+            "votes": "N/A",
+            "poster": image_url,
+            "backdrop": image_url,
+            "logo": None,
+            "plot": "N/A",
+            "director": "N/A",
+            "actors": "N/A",
+            "url": item.get("imdb") or f"https://www.imdb.com/title/{item.get('id')}",
+        }
+        _IMDB_FALLBACK_CACHE[cache_key] = (now, result)
+        return result
+    except Exception as exc:
+        logging.getLogger(__name__).warning("IMDb metadata fallback failed: %s", exc)
+        return None
+
 async def get_poster(query, media_type_hint=None, season_number=None):
     query = query.strip()
     
@@ -499,7 +598,7 @@ async def get_poster(query, media_type_hint=None, season_number=None):
                     countries_list = data.get("production_countries", [])
                     countries = ", ".join([f"#{c['name'].title().replace(' ', '').replace('-', '')}" for c in countries_list]) if countries_list else "N/A"
 
-                    return {
+                    result = {
                         "title": movie_title,
                         "tmdb_id": tmdb_id,
                         "kind": media_type,
@@ -509,7 +608,7 @@ async def get_poster(query, media_type_hint=None, season_number=None):
                         "languages": languages,
                         "countries": countries,
                         "release_date": release_date,
-                        "year": release_date[:4] if release_date else None,
+                        "year": release_date[:4] if release_date and release_date != "N/A" else None,
                         "genres": genres,
                         "runtime": runtime,
                         "rating": rating,
@@ -522,6 +621,19 @@ async def get_poster(query, media_type_hint=None, season_number=None):
                         "actors": actors or "N/A",
                         "url": f"https://www.themoviedb.org/{media_type}/{tmdb_id}"
                     }
+                    # IMDb search is a fallback only for fields its endpoint exposes.
+                    if not result.get("poster") or not result.get("year"):
+                        imdb_fallback = await _search_imdb_fallback(
+                            title, year, media_type_hint=media_type_hint
+                        )
+                        if imdb_fallback:
+                            if not result.get("poster"):
+                                result["poster"] = imdb_fallback.get("poster")
+                                result["backdrop"] = result.get("backdrop") or imdb_fallback.get("backdrop")
+                            if not result.get("year"):
+                                result["year"] = imdb_fallback.get("year")
+                            result["imdb_id"] = imdb_fallback.get("imdb_id")
+                    return result
 
     # 2. Fallback to Wikidata for Bengali films if not found on TMDB.
     # Never use a movie-only fallback for a filename identified as a TV series.
@@ -783,7 +895,12 @@ def _render_poster_canvas(data, backdrop_bytes, poster_bytes, logo_bytes, channe
     except Exception as e:
         import logging
         logging.getLogger(__name__).exception("Error generating Cholochhitro Champagne Gold poster: %s", e)
-        return None
+        # 3. IMDb fallback when TMDb (and the existing Bengali-film fallback) has no match.
+    imdb_fallback = await _search_imdb_fallback(title, year, media_type_hint=media_type_hint)
+    if imdb_fallback:
+        return imdb_fallback
+
+    return None
 
 
 async def generate_poster_image(data, channel_handle=None):
