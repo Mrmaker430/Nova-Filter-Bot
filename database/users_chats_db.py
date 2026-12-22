@@ -2,15 +2,15 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from info import TUTORIAL_NAME, BOT_ID, ADMINS, DATABASE_NAME, DATA_DATABASE_URL, FILES_DATABASE_URL, SECOND_FILES_DATABASE_URL, IMDB_TEMPLATE, WELCOME_TEXT, LINK_MODE, TUTORIAL, SHORTLINK_URL, SHORTLINK_API, SHORTLINK, FILE_CAPTION, IMDB, WELCOME, SPELL_CHECK, PROTECT_CONTENT, AUTO_DELETE, IS_STREAM, VERIFY_EXPIRE, DELETE_TIME
 from datetime import datetime, timedelta
 
-files_db_client = AsyncIOMotorClient(FILES_DATABASE_URL)
+files_db_client = AsyncIOMotorClient(FILES_DATABASE_URL, serverSelectionTimeoutMS=8000, connectTimeoutMS=5000, socketTimeoutMS=20000)
 files_db = files_db_client[DATABASE_NAME]
 
-data_db_client = AsyncIOMotorClient(DATA_DATABASE_URL)
+data_db_client = AsyncIOMotorClient(DATA_DATABASE_URL, serverSelectionTimeoutMS=8000, connectTimeoutMS=5000, socketTimeoutMS=20000)
 data_db = data_db_client[DATABASE_NAME]
 
 second_files_db = None
 if SECOND_FILES_DATABASE_URL:
-    second_files_db_client = AsyncIOMotorClient(SECOND_FILES_DATABASE_URL)
+    second_files_db_client = AsyncIOMotorClient(SECOND_FILES_DATABASE_URL, serverSelectionTimeoutMS=8000, connectTimeoutMS=5000, socketTimeoutMS=20000)
     second_files_db = second_files_db_client[DATABASE_NAME]
 
 class Database:
