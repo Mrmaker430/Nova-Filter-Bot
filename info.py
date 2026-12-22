@@ -6,6 +6,14 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# Promotional words removed from indexed filenames and captions. Add more as needed.
+BAD_WORDS = {
+    "PrivateMovieZ", "toonworld4all", "themoviesboss", "1tamilmv",
+    "tamilblasters", "1tamilblasters", "skymovieshd", "extraflix",
+    "hdm2", "moviesmod", "hdhub4u", "mkvcinemas", "primefix",
+    "join", "www", "villa", "tg", "original"
+}
+
 def is_enabled(type, value):
     data = environ.get(type, str(value))
     if data.lower() in ["true", "yes", "1", "enable", "y"]:
