@@ -1,5 +1,5 @@
 from pyrogram.errors import UserNotParticipant, FloodWait
-from info import FORCE_SUB_CHANNELS, LONG_IMDB_DESCRIPTION, ADMINS, IS_PREMIUM, TIME_ZONE, TMDB_API_KEY, USE_CAPTION_FILTER, UPDATES_SEND_CHANNEL, FILMS_LINK, REQUEST_FORCE_SUB_CHANNEL, BIN_CHANNEL
+from info import FORCE_SUB_CHANNELS, LONG_IMDB_DESCRIPTION, ADMINS, IS_PREMIUM, TIME_ZONE, TMDB_API_KEY, USE_CAPTION_FILTER, UPDATES_SEND_CHANNEL, FILMS_LINK, REQUEST_FORCE_SUB_CHANNEL, BIN_CHANNEL, BAD_WORDS
 import asyncio, os, io, tempfile
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 from pyrogram import enums
@@ -168,10 +168,29 @@ def get_plan_name(days):
     return f"{days} Days Plan"
 
 
+def clean_movie_update_title(value):
+    """Remove source handles and configured promo terms from metadata lookup titles."""
+    title = str(value or "").strip()
+    title = re.sub(r"(?<![A-Za-z0-9_])@[A-Za-z0-9_]{3,}", " ", title)
+    for word in BAD_WORDS:
+        title = re.sub(
+            rf"(?i)(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])",
+            " ", title
+        )
+    return re.sub(r"\\s+", " ", title).strip(" ._-+")
+
+
 async def send_update(title, year, file_name=None, file_names=None, is_series=False):
     if not await db.get_movie_update():
         return
     if not UPDATES_SEND_CHANNEL:
+        return
+
+    # Keep the upload's original filename untouched; sanitize only the metadata title.
+    title = clean_movie_update_title(title)
+    if not title:
+        title = clean_movie_update_title(file_name or "")
+    if not title:
         return
     btn = [[
         InlineKeyboardButton('📥 Request from Here 📥', url=FILMS_LINK)
