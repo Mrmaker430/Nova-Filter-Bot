@@ -904,21 +904,29 @@ async def is_premium(user_id, bot):
 
 async def check_premium(bot):
     while True:
-        pr = [i for i in await db.get_premium_users() if i['status']['premium']]
-        for p in pr:
-            mp = p['status']
-            if mp['expire'] < datetime.now():
-                try:
-                    await bot.send_message(
-                        p['id'],
-                        f"⏳ <b>VIP Premium Expired!</b>\n\n<blockquote>👑 Your <b>{mp['plan']}</b> VIP Premium access will expire on <code>{mp['expire'].strftime('%Y.%m.%d %H:%M:%S')}</code>. Please use /plan to renew your subscription and maintain uninterrupted ad-free service!</blockquote>"
-                    )
-                except Exception:
-                    pass
-                mp['expire'] = ''
-                mp['plan'] = ''
-                mp['premium'] = False
-                await db.update_plan(p['id'], mp)
+        try:
+            pr = [i for i in await db.get_premium_users() if i.get('status', {}).get('premium')]
+            for p in pr:
+                mp = p.get('status') or {}
+                expire = mp.get('expire')
+                if not expire:
+                    continue
+                if expire < datetime.now():
+                    try:
+                        await bot.send_message(
+                            p['id'],
+                            f"⏳ <b>VIP Premium Expired!</b>\\n\\n<blockquote>👑 Your <b>{mp.get('plan', 'Premium')}</b> VIP Premium access has expired. Please use /plan to renew your subscription.</blockquote>"
+                        )
+                    except Exception:
+                        pass
+                    mp['expire'] = ''
+                    mp['plan'] = ''
+                    mp['premium'] = False
+                    await db.update_plan(p['id'], mp)
+        except Exception:
+            logging.exception("Premium expiry check failed; retrying in 60 seconds.")
+            await asyncio.sleep(60)
+            continue
         await asyncio.sleep(1200)
 
 
