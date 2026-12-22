@@ -668,6 +668,11 @@ async def get_poster(query, media_type_hint=None, season_number=None):
             import logging
             logging.getLogger(__name__).warning(f"Error in Bengali film fallback: {e}")
 
+    # IMDb is queried only after TMDb and the existing Bengali-film fallback fail.
+    imdb_fallback = await _search_imdb_fallback(title, year, media_type_hint=media_type_hint)
+    if imdb_fallback:
+        return imdb_fallback
+
     return None
 
 
@@ -895,12 +900,6 @@ def _render_poster_canvas(data, backdrop_bytes, poster_bytes, logo_bytes, channe
     except Exception as e:
         import logging
         logging.getLogger(__name__).exception("Error generating Cholochhitro Champagne Gold poster: %s", e)
-        # 3. IMDb fallback when TMDb (and the existing Bengali-film fallback) has no match.
-    imdb_fallback = await _search_imdb_fallback(title, year, media_type_hint=media_type_hint)
-    if imdb_fallback:
-        return imdb_fallback
-
-    return None
 
 
 async def generate_poster_image(data, channel_handle=None):
