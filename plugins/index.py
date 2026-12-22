@@ -4,7 +4,7 @@ import asyncio
 from pyrogram import Client, filters, enums
 from pyrogram.errors import FloodWait, MessageNotModified
 from info import ADMINS, INDEX_EXTENSIONS, INDEX_CHANNELS
-from database.ia_filterdb import save_files
+from database.ia_filterdb import save_files, clean_file_name
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from utils import temp, get_readable_time
 
@@ -150,7 +150,7 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip):
                     if str(channel_id).lstrip("-").isdigit()
                 }
                 if message.chat and message.chat.id in indexed_channel_ids:
-                    clean_caption = str(media.file_name)[:1024]
+                    clean_caption = clean_file_name(media.file_name)[:1024]
                     try:
                         if message.caption != clean_caption:
                             await message.edit_caption(
@@ -164,7 +164,7 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip):
                             message.id,
                             exc_info=True
                         )
-                media.caption = str(media.file_name)
+                media.caption = clean_file_name(media.file_name)
                 pending_media.append(media)
                 if len(pending_media) >= 50:
                     await flush_pending()
