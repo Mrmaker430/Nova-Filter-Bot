@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from pyrogram import Client, filters
+from pyrogram import Client, filters, enums
 from info import INDEX_CHANNELS, INDEX_EXTENSIONS
 from database.ia_filterdb import save_files
 
@@ -39,7 +39,21 @@ async def media(bot, message):
     media_item = getattr(message, message.media.value, None)
     if not media_item or not str(media_item.file_name or "").lower().endswith(tuple(INDEX_EXTENSIONS)):
         return
-    media_item.caption = message.caption
+    # Replace promotional/source captions only in configured indexing channels.
+    clean_caption = str(media_item.file_name)[:1024]
+    try:
+        if message.caption != clean_caption:
+            await message.edit_caption(
+                caption=clean_caption,
+                parse_mode=enums.ParseMode.DISABLED
+            )
+    except Exception:
+        logger.warning(
+            "Could not clean caption for indexed channel message %s; continuing indexing.",
+            message.id,
+            exc_info=True
+        )
+    media_item.caption = str(media_item.file_name)
     await index_queue.put((message, media_item))
     if worker_task is None or worker_task.done():
         worker_task = asyncio.create_task(_automatic_index_worker())
