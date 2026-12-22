@@ -646,9 +646,10 @@ async def get_poster(query, media_type_hint=None, season_number=None):
                 imdb_id = b_film.get("imdb_id")
                 release_date = str(b_year) if b_year and b_year != "N/A" else "N/A"
                 film_url = f"https://www.imdb.com/title/{imdb_id}" if imdb_id and imdb_id != "N/A" else (b_film.get("wikidata_url") or "")
-                return {
+                result = {
                     "title": b_film.get("title") or title,
                     "tmdb_id": imdb_id if imdb_id and imdb_id != "N/A" else "N/A",
+                    "imdb_id": imdb_id if imdb_id and imdb_id != "N/A" else None,
                     "kind": "movie",
                     "languages": "#Bengali",
                     "countries": "#India",
@@ -664,6 +665,16 @@ async def get_poster(query, media_type_hint=None, season_number=None):
                     "plot": "N/A",
                     "url": film_url
                 }
+                if not result.get("poster") or not result.get("year"):
+                    imdb_fallback = await _search_imdb_fallback(title, year, media_type_hint="movie")
+                    if imdb_fallback:
+                        if not result.get("poster"):
+                            result["poster"] = imdb_fallback.get("poster")
+                            result["backdrop"] = result.get("backdrop") or imdb_fallback.get("backdrop")
+                        if not result.get("year"):
+                            result["year"] = imdb_fallback.get("year")
+                        result["imdb_id"] = imdb_fallback.get("imdb_id")
+                return result
         except Exception as e:
             import logging
             logging.getLogger(__name__).warning(f"Error in Bengali film fallback: {e}")
