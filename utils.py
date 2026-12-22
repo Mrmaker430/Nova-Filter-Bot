@@ -385,7 +385,10 @@ async def _search_imdb_fallback(title, year=None, media_type_hint=None):
     if cached and now - cached[0] < 900:
         return cached[1]
 
-    endpoint = "https://imdb-api-web.mrrobot4433.workers.dev/search"
+    endpoint = os.getenv(
+        "IMDB_API_URL",
+        "https://imdb-api-web.mrrobot4433.workers.dev/search"
+    ).strip()
     timeout = aiohttp.ClientTimeout(total=7, connect=3)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
