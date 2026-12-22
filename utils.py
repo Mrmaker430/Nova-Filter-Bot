@@ -407,7 +407,7 @@ async def _search_imdb_fallback(title, year=None, media_type_hint=None):
             item_is_tv = item_type.startswith("tv") and item_type != "tvmovie"
             if media_type_hint == "tv" and not item_is_tv:
                 continue
-            if media_type_hint != "tv" and item_is_tv:
+            if media_type_hint == "movie" and item_is_tv:
                 continue
 
             candidate_norm = normalize(candidate_title)
@@ -624,7 +624,7 @@ async def get_poster(query, media_type_hint=None, season_number=None):
                     # IMDb search is a fallback only for fields its endpoint exposes.
                     if not result.get("poster") or not result.get("year"):
                         imdb_fallback = await _search_imdb_fallback(
-                            title, year, media_type_hint=media_type_hint
+                            title, year, media_type_hint=media_type
                         )
                         if imdb_fallback:
                             if not result.get("poster"):
