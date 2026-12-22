@@ -177,7 +177,7 @@ def clean_movie_update_title(value):
             rf"(?i)(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])",
             " ", title
         )
-    return re.sub(r"\\s+", " ", title).strip(" ._-+")
+    return re.sub(r"\s+", " ", title).strip(" ._-+")
 
 
 async def send_update(title, year, file_name=None, file_names=None, is_series=False):
