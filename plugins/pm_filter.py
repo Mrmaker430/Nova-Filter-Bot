@@ -194,7 +194,7 @@ def _build_title_groups(files, search):
         group["files"].append(file)
 
     query = str(search or "").strip()
-    query = re.sub(r"(?i)\b(?:18\d{2}|19\d{2}|20\d{2}|21\d{2})\b", " ", query)
+    query = re.sub(r"(?i)\b(?:18(?:8[89]|9\d)|19\d{2}|20[0-3]\d)\b", " ", query)
     query = re.sub(r"(?i)\b(?:s\s*0*\d{1,2}(?:\s*e\s*0*\d{1,4})?|season\s*0*\d{1,2})\b", " ", query)
     query_norm = _normalize_title_key(query)
     query_words = set(query_norm.split())
