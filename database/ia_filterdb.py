@@ -146,13 +146,20 @@ def extract_file_identity(file_name):
 
     if boundaries:
         boundary_pos, _ = min(boundaries, key=lambda item: item[0])
-        title = stem[:boundary_pos].strip(" ._-+")
+        title_prefix = stem[:boundary_pos].strip(" ._-+")
     else:
-        title = ""
+        title_prefix = ""
 
     parsed = PTN.parse(stem)
-    if not title:
-        title = (parsed.get("title") or stem).strip(" ._-+")
+    parsed_title = (parsed.get("title") or "").strip(" ._-+")
+    if title_prefix:
+        prefix_key = re.sub(r"[^a-z0-9]+", " ", title_prefix.casefold()).strip()
+        parsed_key = re.sub(r"[^a-z0-9]+", " ", parsed_title.casefold()).strip()
+        # Prefer PTN's recognized title when it removes language/technical tags
+        # from the end of the filename's title-before-year prefix.
+        title = parsed_title if parsed_key and prefix_key.startswith(parsed_key) else title_prefix
+    else:
+        title = parsed_title or stem
     year = int(year_match.group()) if year_match else parsed.get("year")
     is_series = bool(season_match)
     season_number = None
