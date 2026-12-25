@@ -249,7 +249,7 @@ async def _render_title_groups(target, key, page=0):
 
     caption = (
         f"🔎 <b>Search results for:</b> <code>{BUTTONS.get(key, '')}</code>\\n\\n"
-        f"🎞 <b>{len(groups)} titles found</b> · <b>{len(sum((g['files'] for g in groups), []))} files</b>\\n"
+        f"🎞 <b>{len(groups)} titles found</b> · <b>{sum(len(g['files']) for g in groups)} files</b>\\n"
         "<i>Select a title to view its available files.</i>"
     )
     return await target.edit_text(
