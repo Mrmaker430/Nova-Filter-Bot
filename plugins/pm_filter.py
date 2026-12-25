@@ -248,8 +248,8 @@ async def _render_title_groups(target, key, page=0):
         buttons.append(page_row)
 
     caption = (
-        f"🔎 <b>Search results for:</b> <code>{BUTTONS.get(key, '')}</code>\\n\\n"
-        f"🎞 <b>{len(groups)} titles found</b> · <b>{sum(len(g['files']) for g in groups)} files</b>\\n"
+        f"🔎 <b>Search results for:</b> <code>{BUTTONS.get(key, '')}</code>\n\n"
+        f"🎞 <b>{len(groups)} titles found</b> · <b>{sum(len(g['files']) for g in groups)} files</b>\n"
         "<i>Select a title to view its available files.</i>"
     )
     return await target.edit_text(
@@ -374,7 +374,7 @@ async def open_group(client, query):
     files = group["files"]
     title = group["title"] + (f" ({group['year']})" if group.get("year") else "")
     BUTTONS[key] = title
-    CAP[key] = f"🎬 <b>{title}</b>\\n\\n📁 <b>{len(files)} available files</b>"
+    CAP[key] = f"🎬 <b>{title}</b>\n\n📁 <b>{len(files)} available files</b>"
     ALL_FILES[key] = files
     FILES[key] = files
     temp.GET_ALL_FILES[key] = files
@@ -1881,7 +1881,7 @@ async def auto_filter(client, msg, s, spoll=False):
 
     GROUPED_FILES[key] = groups
     BUTTONS[key] = search
-    CAP[key] = f"🎬 <b>{search}</b>\\n\\nSelect a title below to view available files."
+    CAP[key] = f"🎬 <b>{search}</b>\n\nSelect a title below to view available files."
     await _render_title_groups(s, key, page=0)
     return
 
