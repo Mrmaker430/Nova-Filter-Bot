@@ -136,13 +136,14 @@ def extract_file_identity(file_name):
         r"(?i)(?<![a-z0-9])(?:s\s*0*\d{1,2}(?:\s*e\s*0*\d{1,4})?|season\s*0*\d{1,2}|\d{1,2}x\d{1,4})(?![a-z0-9])",
         stem
     )
-    year_match = re.search(r"(?<!\d)(?:18\d{2}|19\d{2}|20\d{2}|21\d{2})(?!\d)", stem)
+    year_matches = list(re.finditer(r"(?<!\d)(?:18\d{2}|19\d{2}|20\d{2}|21\d{2})(?!\d)", stem))
+    year_boundary = next((match for match in year_matches if match.start() > 0), None)
 
     boundaries = []
     if season_match:
         boundaries.append((season_match.start(), "series"))
-    if year_match and year_match.start() > 0:
-        boundaries.append((year_match.start(), "year"))
+    if year_boundary:
+        boundaries.append((year_boundary.start(), "year"))
 
     if boundaries:
         boundary_pos, _ = min(boundaries, key=lambda item: item[0])
@@ -160,7 +161,7 @@ def extract_file_identity(file_name):
         title = parsed_title if parsed_key and prefix_key.startswith(parsed_key) else title_prefix
     else:
         title = parsed_title or stem
-    year = int(year_match.group()) if year_match else parsed.get("year")
+    year = int(year_boundary.group()) if year_boundary else parsed.get("year")
     is_series = bool(season_match)
     season_number = None
     if season_match:
