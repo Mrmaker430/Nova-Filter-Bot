@@ -23,6 +23,7 @@ FILES= {}
 ALL_FILES={}
 QUERY_CACHE = {}
 GROUPED_FILES = {}
+GROUP_PAGE = {}
 
 logger = logging.getLogger(__name__)
 _background_tasks = set()
@@ -226,6 +227,7 @@ async def _render_title_groups(target, key, page=0):
     page_size = MAX_BTN
     total_pages = max(1, math.ceil(len(groups) / page_size))
     page = max(0, min(int(page), total_pages - 1))
+    GROUP_PAGE[key] = page
     start = page * page_size
     visible = groups[start:start + page_size]
     buttons = []
@@ -473,7 +475,7 @@ async def next_page(bot, query):
         InlineKeyboardButton(settings['tutorial_name'], url=settings['tutorial'])
     ])
     if key in GROUPED_FILES:
-        btn.append([InlineKeyboardButton("🔙 Back to Titles", callback_data=f"back_groups#{key}#0")])
+        btn.append([InlineKeyboardButton("🔙 Back to Titles", callback_data=f"back_groups#{key}#{GROUP_PAGE.get(key, 0)}")])
     btn.append([
         InlineKeyboardButton('💎 Buy Premium', url=f"https://t.me/{temp.U_NAME}?start=premium", style=enums.ButtonStyle.SUCCESS)
     ])
