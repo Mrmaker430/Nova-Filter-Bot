@@ -12,7 +12,7 @@ from pyrogram.types import WebAppInfo, PreCheckoutQuery, Message, LabeledPrice, 
 from pyrogram import Client, filters, enums
 from utils import get_plan_name, handle_next_back, is_premium, get_size, is_subscribed, is_check_admin, get_wish, get_shortlink, get_readable_time, get_poster, get_imdb_suggestions, temp, get_settings, save_group_settings, render_list_page
 from database.users_chats_db import db
-from database.ia_filterdb import delete_files, delete_all_files, db_count_documents, second_db_count_documents, get_search_results
+from database.ia_filterdb import delete_files, delete_all_files, db_count_documents, second_db_count_documents, get_search_results, extract_file_identity
 from plugins.commands import get_grp_stg
 from urllib.parse import quote
 
@@ -22,6 +22,7 @@ SELECT = {}
 FILES= {}
 ALL_FILES={}
 QUERY_CACHE = {}
+GROUPED_FILES = {}
 
 logger = logging.getLogger(__name__)
 _background_tasks = set()
@@ -166,6 +167,99 @@ def get_episodes_from_filename(filename: str, season: int = None) -> set:
     return episodes
 
 
+
+
+def _normalize_title_key(value):
+    return re.sub(r"[^a-z0-9]+", " ", str(value or "").casefold()).strip()
+
+
+def _build_title_groups(files, search):
+    """Group matching files by extracted title/year/type and rank title groups."""
+    grouped = {}
+    for file in files:
+        identity = extract_file_identity(file.get("file_name", ""))
+        title = identity.get("title") or file.get("file_name", "Unknown")
+        year = identity.get("year")
+        is_series = bool(identity.get("is_series"))
+        normalized = _normalize_title_key(title)
+        if not normalized:
+            continue
+        group_key = (normalized, str(year or ""), "series" if is_series else "movie")
+        group = grouped.setdefault(group_key, {
+            "title": title,
+            "year": year,
+            "is_series": is_series,
+            "files": []
+        })
+        group["files"].append(file)
+
+    query = str(search or "").strip()
+    query = re.sub(r"(?i)\\\\b(?:18\\\\d{2}|19\\\\d{2}|20\\\\d{2}|21\\\\d{2})\\\\b", " ", query)
+    query = re.sub(r"(?i)\\\\b(?:s\\\\s*0*\\\\d{1,2}(?:\\\\s*e\\\\s*0*\\\\d{1,4})?|season\\\\s*0*\\\\d{1,2})\\\\b", " ", query)
+    query_norm = _normalize_title_key(query)
+    query_words = set(query_norm.split())
+
+    def rank(group):
+        title_norm = _normalize_title_key(group["title"])
+        title_words = set(title_norm.split())
+        if title_norm == query_norm:
+            score = 1000
+        elif title_norm.startswith(query_norm + " "):
+            score = 850
+        elif query_norm and query_norm in title_norm:
+            score = 750
+        elif query_words and query_words.issubset(title_words):
+            score = 700
+        else:
+            overlap = len(query_words & title_words)
+            score = overlap * 100
+        # Prefer a specific year when otherwise equally relevant; preserve file count as a mild tie-breaker.
+        return (score, bool(group["year"]), len(group["files"]), title_norm)
+
+    return sorted(grouped.values(), key=rank, reverse=True)
+
+
+async def _render_title_groups(target, key, page=0):
+    groups = GROUPED_FILES.get(key) or []
+    if not groups:
+        return await target.edit_text("🥲 <b>No matching titles were found.</b>")
+    page_size = MAX_BTN
+    total_pages = max(1, math.ceil(len(groups) / page_size))
+    page = max(0, min(int(page), total_pages - 1))
+    start = page * page_size
+    visible = groups[start:start + page_size]
+    buttons = []
+    for index, group in enumerate(visible, start=start):
+        year_text = f" ({group['year']})" if group.get("year") else ""
+        kind = "📺" if group.get("is_series") else "🎬"
+        label = f"{kind} {group['title']}{year_text} · {len(group['files'])} files"
+        buttons.append([InlineKeyboardButton(
+            label[:60],
+            callback_data=f"open_group#{key}#{index}#{target.reply_to_message.from_user.id if getattr(target, 'reply_to_message', None) and target.reply_to_message.from_user else 0}"
+        )])
+
+    page_row = []
+    if page > 0:
+        page_row.append(InlineKeyboardButton("🔙 Back", callback_data=f"groups_page#{key}#{page - 1}"))
+    page_row.append(InlineKeyboardButton(f"{page + 1}/{total_pages}", callback_data="buttons"))
+    if page + 1 < total_pages:
+        page_row.append(InlineKeyboardButton("⏭️ Next", callback_data=f"groups_page#{key}#{page + 1}"))
+    if len(page_row) > 1:
+        buttons.append(page_row)
+
+    caption = (
+        f"🔎 <b>Search results for:</b> <code>{BUTTONS.get(key, '')}</code>\\n\\n"
+        f"🎞 <b>{len(groups)} titles found</b> · <b>{len(sum((g['files'] for g in groups), []))} files</b>\\n"
+        "<i>Select a title to view its available files.</i>"
+    )
+    return await target.edit_text(
+        caption,
+        reply_markup=InlineKeyboardMarkup(buttons),
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
+        parse_mode=enums.ParseMode.HTML
+    )
+
+
 def filter_files(all_files, select_dict):
     lang_sel = select_dict.get('lang', 'any')
     qual_sel = select_dict.get('qual', 'any')
@@ -258,6 +352,46 @@ async def group_search(client, message):
             pass
 
 
+@Client.on_callback_query(filters.regex(r"^groups_page#"))
+async def groups_page(client, query):
+    _, key, page = query.data.split("#")
+    if not GROUPED_FILES.get(key):
+        return await query.answer("This search session has expired. Please search again.", show_alert=True)
+    await _render_title_groups(query.message, key, int(page))
+    await query.answer()
+
+
+@Client.on_callback_query(filters.regex(r"^open_group#"))
+async def open_group(client, query):
+    _, key, index, req = query.data.split("#")
+    if int(req) not in (0, query.from_user.id):
+        return await query.answer("These results belong to another user. Please search for yourself.", show_alert=True)
+    groups = GROUPED_FILES.get(key)
+    if not groups or not index.isdigit() or int(index) >= len(groups):
+        return await query.answer("This search session has expired. Please search again.", show_alert=True)
+
+    group = groups[int(index)]
+    files = group["files"]
+    title = group["title"] + (f" ({group['year']})" if group.get("year") else "")
+    BUTTONS[key] = title
+    CAP[key] = f"🎬 <b>{title}</b>\\n\\n📁 <b>{len(files)} available files</b>"
+    ALL_FILES[key] = files
+    FILES[key] = files
+    temp.GET_ALL_FILES[key] = files
+    SELECT[key] = {"lang": "any", "qual": "any", "season": "any", "episode": "any"}
+    query.data = f"next_{query.from_user.id}_{key}_0"
+    await next_page(client, query)
+
+
+@Client.on_callback_query(filters.regex(r"^back_groups#"))
+async def back_to_groups(client, query):
+    _, key, page = query.data.split("#")
+    if not GROUPED_FILES.get(key):
+        return await query.answer("This search session has expired. Please search again.", show_alert=True)
+    await _render_title_groups(query.message, key, int(page))
+    await query.answer()
+
+
 @Client.on_callback_query(filters.regex(r"^next_"))
 async def next_page(bot, query):
     ident, req, key, offset = query.data.split("_")
@@ -338,6 +472,8 @@ async def next_page(bot, query):
         InlineKeyboardButton(epis, callback_data=f"episode#{key}#{req}#{offset}"),
         InlineKeyboardButton(settings['tutorial_name'], url=settings['tutorial'])
     ])
+    if key in GROUPED_FILES:
+        btn.append([InlineKeyboardButton("🔙 Back to Titles", callback_data=f"back_groups#{key}#0")])
     btn.append([
         InlineKeyboardButton('💎 Buy Premium', url=f"https://t.me/{temp.U_NAME}?start=premium", style=enums.ButtonStyle.SUCCESS)
     ])
@@ -1734,14 +1870,20 @@ async def auto_filter(client, msg, s, spoll=False):
             _cache_search_result(cache_key, files)
     
     key = f"{message.chat.id}-{message.id}"
-    FILES[key] = files
-    ALL_FILES[key] = files
-    files, offset, total_results = await handle_next_back(files, max_results=MAX_BTN)
+    groups = _build_title_groups(files, search)
+    if not groups:
+        return await s.edit_text(
+            f"🥲 <b>No recognizable titles found for:</b> <code>{search}</code>",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🔔 Notify me when available", callback_data="save_movie_request")
+            ]])
+        )
 
-    req = message.from_user.id if message and message.from_user else 0
+    GROUPED_FILES[key] = groups
     BUTTONS[key] = search
-    temp.GET_ALL_FILES[key] = files
-    SELECT[key] = {'lang': 'any', 'qual': 'any', 'season': 'any', 'episode': 'any'}
+    CAP[key] = f"🎬 <b>{search}</b>\\n\\nSelect a title below to view available files."
+    await _render_title_groups(s, key, page=0)
+    return
 
     files_link = ""
     if settings['links']:
