@@ -136,7 +136,7 @@ def extract_file_identity(file_name):
         r"(?i)(?<![a-z0-9])(?:s\s*0*\d{1,2}(?:\s*e\s*0*\d{1,4})?|season\s*0*\d{1,2}|\d{1,2}x\d{1,4})(?![a-z0-9])",
         stem
     )
-    year_matches = list(re.finditer(r"(?<!\d)(?:18\d{2}|19\d{2}|20\d{2}|21\d{2})(?!\d)", stem))
+    year_matches = list(re.finditer(r"(?<!\d)(?:18(?:8[89]|9\d)|19\d{2}|20[0-3]\d)(?!\d)", stem))
     year_boundary = next((match for match in year_matches if match.start() > 0), None)
 
     boundaries = []
@@ -156,12 +156,16 @@ def extract_file_identity(file_name):
     if title_prefix:
         prefix_key = re.sub(r"[^a-z0-9]+", " ", title_prefix.casefold()).strip()
         parsed_key = re.sub(r"[^a-z0-9]+", " ", parsed_title.casefold()).strip()
+        parsed_year = parsed.get("year")
+        parsed_year_agrees = not parsed_year or not year_boundary or str(parsed_year) == year_boundary.group()
         # Prefer PTN's recognized title when it removes language/technical tags
         # from the end of the filename's title-before-year prefix.
-        title = parsed_title if parsed_key and prefix_key.startswith(parsed_key) else title_prefix
+        title = parsed_title if parsed_key and prefix_key.startswith(parsed_key) and parsed_year_agrees else title_prefix
     else:
         title = parsed_title or stem
     year = int(year_boundary.group()) if year_boundary else parsed.get("year")
+    if not year_boundary and year and stem.startswith(str(year)):
+        year = None
     is_series = bool(season_match)
     season_number = None
     if season_match:
