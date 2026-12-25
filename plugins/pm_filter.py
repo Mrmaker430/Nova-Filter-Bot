@@ -382,6 +382,7 @@ async def open_group(client, query):
     FILES[key] = files
     temp.GET_ALL_FILES[key] = files
     SELECT[key] = {"lang": "any", "qual": "any", "season": "any", "episode": "any"}
+    await query.answer()
     query.data = f"next_{query.from_user.id}_{key}_0"
     await next_page(client, query)
 
