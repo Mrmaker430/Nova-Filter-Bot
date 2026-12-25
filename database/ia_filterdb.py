@@ -125,6 +125,54 @@ async def trigger_update_if_new(title, year, file_name=None, file_names=None, is
         pass
 
 
+def extract_file_identity(file_name):
+    """Extract the media title from the filename before its year/season marker."""
+    cleaned = clean_file_name(file_name)
+    stem = os.path.splitext(cleaned)[0]
+    stem = re.sub(r"[._+\-]+", " ", stem)
+    stem = re.sub(r"\s+", " ", stem).strip()
+
+    season_match = re.search(
+        r"(?i)(?<![a-z0-9])(?:s\s*0*\d{1,2}(?:\s*e\s*0*\d{1,4})?|season\s*0*\d{1,2}|\d{1,2}x\d{1,4})(?![a-z0-9])",
+        stem
+    )
+    year_match = re.search(r"(?<!\d)(?:18\d{2}|19\d{2}|20\d{2}|21\d{2})(?!\d)", stem)
+
+    boundaries = []
+    if season_match:
+        boundaries.append((season_match.start(), "series"))
+    if year_match and year_match.start() > 0:
+        boundaries.append((year_match.start(), "year"))
+
+    if boundaries:
+        boundary_pos, _ = min(boundaries, key=lambda item: item[0])
+        title = stem[:boundary_pos].strip(" ._-+")
+    else:
+        title = ""
+
+    parsed = PTN.parse(stem)
+    if not title:
+        title = (parsed.get("title") or stem).strip(" ._-+")
+    year = int(year_match.group()) if year_match else parsed.get("year")
+    is_series = bool(season_match)
+    season_number = None
+    if season_match:
+        season_num_match = re.search(r"(?i)(?:s|season)\s*0*(\d{1,2})", season_match.group())
+        if season_num_match:
+            season_number = int(season_num_match.group(1))
+        else:
+            x_num_match = re.match(r"(\d{1,2})x", season_match.group(), re.I)
+            if x_num_match:
+                season_number = int(x_num_match.group(1))
+
+    return {
+        "title": re.sub(r"\s+", " ", title).strip(),
+        "year": year,
+        "is_series": is_series,
+        "season": season_number
+    }
+
+
 def _normalize_request_title(value):
     return re.sub(r'[^a-z0-9]+', ' ', str(value or '').casefold()).strip()
 
@@ -193,13 +241,9 @@ async def save_files(media_items):
             file_id = unpack_new_file_id(media.file_id)
             file_name = re.sub(r"@\w+|(_|\-|\.|\+)", " ", clean_file_name(media.file_name))
             file_caption = file_name
-            parsed = PTN.parse(file_name)
-            series_match = re.search(
-                r'\bS\d{1,2}(?:\s*E\d{1,3})?\b|\bSeason\s*\d{1,2}\b',
-                file_name, re.IGNORECASE
-            )
+            identity = extract_file_identity(file_name)
             documents.append({'_id': file_id, 'file_name': file_name, 'file_size': media.file_size, 'caption': file_caption})
-            metadata.append((parsed.get('title'), parsed.get('year'), file_name, bool(series_match)))
+            metadata.append((identity.get('title'), identity.get('year'), file_name, identity.get('is_series', False)))
             statuses.append(None)
         except Exception:
             logger.exception("Could not prepare a media record for indexing")
