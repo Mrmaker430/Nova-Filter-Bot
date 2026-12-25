@@ -24,6 +24,7 @@ ALL_FILES={}
 QUERY_CACHE = {}
 GROUPED_FILES = {}
 GROUP_PAGE = {}
+GROUP_OWNER = {}
 
 logger = logging.getLogger(__name__)
 _background_tasks = set()
@@ -237,7 +238,7 @@ async def _render_title_groups(target, key, page=0):
         label = f"{kind} {group['title']}{year_text} · {len(group['files'])} files"
         buttons.append([InlineKeyboardButton(
             label[:60],
-            callback_data=f"open_group#{key}#{index}#{target.reply_to_message.from_user.id if getattr(target, 'reply_to_message', None) and target.reply_to_message.from_user else 0}"
+            callback_data=f"open_group#{key}#{index}#{GROUP_OWNER.get(key, 0)}"
         )])
 
     page_row = []
@@ -1882,6 +1883,7 @@ async def auto_filter(client, msg, s, spoll=False):
         )
 
     GROUPED_FILES[key] = groups
+    GROUP_OWNER[key] = message.from_user.id if message and message.from_user else 0
     BUTTONS[key] = search
     CAP[key] = f"🎬 <b>{search}</b>\n\nSelect a title below to view available files."
     await _render_title_groups(s, key, page=0)
