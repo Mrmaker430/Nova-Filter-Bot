@@ -292,14 +292,13 @@ async def send_update(title, year, file_name=None, file_names=None, is_series=Fa
         )
         caption = caption.replace("</b>", f"</b>{extra_lines}", 1)
 
-    is_tmdb_result = str(data.get('url') or '').startswith('https://www.themoviedb.org/')
-    poster_path = await generate_poster_image(data) if is_tmdb_result else None
-    photo = poster_path if poster_path else data.get('poster')
-    if photo:
+    # Always generate movie-update artwork; original posters are for search results only.
+    poster_path = await generate_poster_image(data)
+    if poster_path:
         try:
-            await temp.BOT.send_photo(chat_id=UPDATES_SEND_CHANNEL, photo=photo, caption=caption, reply_markup=InlineKeyboardMarkup(btn))
+            await temp.BOT.send_photo(chat_id=UPDATES_SEND_CHANNEL, photo=poster_path, caption=caption, reply_markup=InlineKeyboardMarkup(btn))
         finally:
-            if poster_path and os.path.exists(poster_path):
+            if os.path.exists(poster_path):
                 try:
                     os.remove(poster_path)
                 except Exception:
