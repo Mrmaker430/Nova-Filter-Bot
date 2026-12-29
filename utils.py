@@ -292,14 +292,13 @@ async def send_update(title, year, file_name=None, file_names=None, is_series=Fa
         )
         caption = caption.replace("</b>", f"</b>{extra_lines}", 1)
 
-    is_tmdb_result = str(data.get('url') or '').startswith('https://www.themoviedb.org/')
-    poster_path = await generate_poster_image(data) if is_tmdb_result else None
-    photo = poster_path if poster_path else data.get('poster')
-    if photo:
+    # Always generate movie-update artwork; original posters are for search results only.
+    poster_path = await generate_poster_image(data)
+    if poster_path:
         try:
-            await temp.BOT.send_photo(chat_id=UPDATES_SEND_CHANNEL, photo=photo, caption=caption, reply_markup=InlineKeyboardMarkup(btn))
+            await temp.BOT.send_photo(chat_id=UPDATES_SEND_CHANNEL, photo=poster_path, caption=caption, reply_markup=InlineKeyboardMarkup(btn))
         finally:
-            if poster_path and os.path.exists(poster_path):
+            if os.path.exists(poster_path):
                 try:
                     os.remove(poster_path)
                 except Exception:
@@ -750,7 +749,7 @@ async def get_poster(query, media_type_hint=None, season_number=None):
     return None
 
 
-def _render_poster_canvas(data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle):
+def _render_poster_canvas(data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle, brand_logo_bytes=None):
     """Render the Cholochhitro Champagne Gold movie-update card using TMDb artwork."""
     if not data:
         return None
@@ -826,7 +825,18 @@ def _render_poster_canvas(data, backdrop_bytes, poster_bytes, logo_bytes, channe
 
         # Cholochhitro header branding.
         draw.ellipse((52, 48, 158, 154), fill=C["black"], outline=C["gold"], width=5)
-        centered_text(draw, (105, 96), "C", font(54), C["gold"])
+        if brand_logo_bytes:
+            try:
+                brand_logo = Image.open(io.BytesIO(brand_logo_bytes)).convert("RGBA")
+                brand_logo = ImageOps.contain(brand_logo, (88, 88), method=Image.Resampling.LANCZOS)
+                circle = Image.new("L", brand_logo.size, 0)
+                ImageDraw.Draw(circle).ellipse((0, 0, brand_logo.width - 1, brand_logo.height - 1), fill=255)
+                brand_logo.putalpha(circle)
+                canvas.alpha_composite(brand_logo, (105 - brand_logo.width // 2, 101 - brand_logo.height // 2))
+            except Exception:
+                centered_text(draw, (105, 96), "C", font(54), C["gold"])
+        else:
+            centered_text(draw, (105, 96), "C", font(54), C["gold"])
         centered_text(draw, (185, 101), to_small_caps("CHOLOCHHITRO"), font(35), C["white"], anchor="lm")
 
         # Left-side About card.
@@ -995,9 +1005,10 @@ async def generate_poster_image(data, channel_handle=None):
         backdrop_bytes = await _fetch_bytes(session, data.get('backdrop'))
         poster_bytes = await _fetch_bytes(session, data.get('poster'))
         logo_bytes = await _fetch_bytes(session, data.get('logo'))
+        brand_logo_bytes = await _fetch_bytes(session, os.getenv('CHOLOCHHITRO_LOGO_URL', '').strip())
 
     return await asyncio.to_thread(
-        _render_poster_canvas, data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle
+        _render_poster_canvas, data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle, brand_logo_bytes
     )
 
 async def get_file_cover(file_name):
