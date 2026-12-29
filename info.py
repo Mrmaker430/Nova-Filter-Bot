@@ -193,6 +193,9 @@ PREMIUM_PLANS = {
 PAYMENT_TYPE = "UPI"  # can be changed to "Crypto (TRC20)" or "PayPal" or etc....
 
 
+# Generated movie-update brand logo (direct public image URL).
+CHOLOCHHITRO_LOGO_URL = environ.get('CHOLOCHHITRO_LOGO_URL', '').strip()
+
 # for TMDb
 TMDB_API_KEY = environ.get("TMDB_API_KEY", "98f215cdc731a595c9d36dadca08a1aa")  # Get API key from here - https://www.themoviedb.org/settings/api
 if len(TMDB_API_KEY) == 0:
