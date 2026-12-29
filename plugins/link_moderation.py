@@ -14,7 +14,7 @@ def _contains_link(message):
     return bool(_LINK_RE.search(text))
 
 
-@Client.on_message(filters.group & filters.incoming, group=-1)
+@Client.on_message(filters.group & filters.incoming, group=-3)
 async def remove_non_admin_links(client, message):
     if not message.from_user or message.from_user.is_bot or not _contains_link(message):
         return
