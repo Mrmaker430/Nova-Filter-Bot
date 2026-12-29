@@ -385,14 +385,11 @@ async def upload_image(file_path):
 
 
 
-# Short-lived cache for the IMDb search endpoint. It is only consulted when
-# TMDb is missing a match or one of the fields exposed by the IMDb endpoint.
+# Short-lived cache for the Cloudflare exact-title metadata endpoint.
 _IMDB_FALLBACK_CACHE = {}
 
-
 async def _search_imdb_fallback(title, year=None, media_type_hint=None):
-    """Return the closest IMDb suggestion for a title, or None if it is unsafe to match."""
-    import difflib
+    """Fetch one exact title from the Cloudflare IMDb-first/TMDb-fallback API."""
     import logging
 
     def normalize(value):
@@ -408,82 +405,112 @@ async def _search_imdb_fallback(title, year=None, media_type_hint=None):
         "IMDB_API_URL",
         "https://imdb-api-web.mrrobot4433.workers.dev/search"
     ).strip()
-    timeout = aiohttp.ClientTimeout(total=7, connect=3)
+    params = {"query": title}
+    if year:
+        params["year"] = str(year)
+    if media_type_hint == "tv":
+        params["type"] = "tvSeries"
+    elif media_type_hint == "movie":
+        params["type"] = "movie"
+
+    timeout = aiohttp.ClientTimeout(total=12, connect=4)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(endpoint, params={"query": title}) as response:
+            async with session.get(endpoint, params=params) as response:
                 if response.status != 200:
+                    _IMDB_FALLBACK_CACHE[cache_key] = (now, None)
                     return None
                 payload = await response.json(content_type=None)
 
-        candidates = payload.get("results", []) if isinstance(payload, dict) else []
-        wanted = normalize(title)
-        ranked = []
-        for item in candidates:
-            candidate_title = item.get("title")
-            imdb_id = item.get("id")
-            if not candidate_title or not imdb_id:
-                continue
-
-            item_type = str(item.get("type") or "").lower()
-            item_is_tv = item_type.startswith("tv") and item_type != "tvmovie"
-            if media_type_hint == "tv" and not item_is_tv:
-                continue
-            if media_type_hint == "movie" and item_is_tv:
-                continue
-
-            candidate_norm = normalize(candidate_title)
-            similarity = difflib.SequenceMatcher(None, wanted, candidate_norm).ratio()
-            if candidate_norm == wanted:
-                similarity = 1.0
-            elif wanted and (wanted in candidate_norm or candidate_norm in wanted):
-                similarity = max(similarity, 0.88)
-            if similarity < 0.82:
-                continue
-
-            candidate_year = item.get("year")
-            year_match = bool(year and candidate_year and str(candidate_year) == str(year))
-            year_penalty = bool(year and candidate_year and not year_match)
-            ranked.append((similarity + (0.08 if year_match else 0) - (0.12 if year_penalty else 0), item))
-
-        if not ranked:
+        if not isinstance(payload, dict) or not payload.get("found"):
             _IMDB_FALLBACK_CACHE[cache_key] = (now, None)
             return None
 
-        ranked.sort(key=lambda entry: entry[0], reverse=True)
-        item = ranked[0][1]
-        image_url = item.get("image_large") or item.get("image")
-        item_type = str(item.get("type") or "").lower()
-        kind = "tv" if item_type.startswith("tv") and item_type != "tvmovie" else "movie"
-        item_year = item.get("year")
+        item = payload.get("result") or {}
+        matched = payload.get("matched") or {}
+        candidate_title = matched.get("title") or item.get("title")
+        candidate_year = matched.get("year") or item.get("year")
+        candidate_type = str(matched.get("type") or "").lower()
+
+        # Defend the bot against malformed or unexpected API responses.
+        if not candidate_title or normalize(candidate_title) != normalize(title):
+            _IMDB_FALLBACK_CACHE[cache_key] = (now, None)
+            return None
+        if year and str(candidate_year or "") != str(year):
+            _IMDB_FALLBACK_CACHE[cache_key] = (now, None)
+            return None
+        if media_type_hint == "tv" and candidate_type not in ("tvseries", "tv"):
+            _IMDB_FALLBACK_CACHE[cache_key] = (now, None)
+            return None
+        if media_type_hint == "movie" and candidate_type not in ("movie", "tvmovie"):
+            _IMDB_FALLBACK_CACHE[cache_key] = (now, None)
+            return None
+
+        release = (item.get("releaseDetailed") or {}).get("date")
+        if not release:
+            release = str(candidate_year) if candidate_year else "N/A"
+        rating = item.get("rating") or {}
+        genres = item.get("genre") or [
+            g.get("name") for g in (item.get("genres") or []) if g.get("name")
+        ]
+        languages = item.get("spokenLanguages") or []
+        language_text = ", ".join(
+            f"#{str(x.get('language') or x.get('id')).title().replace(' ', '')}"
+            for x in languages if x.get("language") or x.get("id")
+        ) or "N/A"
+        countries = (item.get("releaseDetailed") or {}).get("originLocations") or []
+        country_text = ", ".join(
+            f"#{str(x.get('country') or x.get('cca2')).title()}"
+            for x in countries if x.get("country") or x.get("cca2")
+        ) or "N/A"
+        cast = item.get("actors") or []
+        directors = item.get("directors") or []
+        writers = item.get("writers") or []
+        is_tv = candidate_type in ("tvseries", "tv")
+        runtime = item.get("runtime") or "N/A"
+        poster = item.get("image") or next(iter(item.get("images") or []), None)
+        backdrop = next(
+            (image for image in (item.get("images") or []) if image != poster),
+            poster
+        )
+        imdb_id = item.get("id") or matched.get("id")
+        imdb_url = item.get("imdb") or matched.get("imdb")
+        tmdb_url = item.get("tmdb") or matched.get("tmdb")
+        tmdb_id = item.get("tmdbId") or "N/A"
+
         result = {
-            "title": item.get("title") or title,
-            "tmdb_id": item.get("id") or "N/A",
-            "imdb_id": item.get("id"),
-            "kind": kind,
-            "seasons": None,
+            "title": item.get("title") or candidate_title,
+            "tmdb_id": tmdb_id,
+            "imdb_id": imdb_id,
+            "kind": "tv" if is_tv else "movie",
+            "seasons": len(item.get("seasons") or []) or None,
             "episodes": None,
             "season_episode_count": None,
-            "languages": "N/A",
-            "countries": "N/A",
-            "release_date": str(item_year) if item_year else "N/A",
-            "year": str(item_year) if item_year else None,
-            "genres": "N/A",
-            "runtime": "N/A",
-            "rating": "N/A",
-            "votes": "N/A",
-            "poster": image_url,
-            "backdrop": image_url,
+            "languages": language_text,
+            "countries": country_text,
+            "release_date": release,
+            "year": str(candidate_year) if candidate_year else None,
+            "genres": ", ".join(
+                f"#{str(g).title().replace(' ', '').replace('-', '')}" for g in genres
+            ) if genres else "N/A",
+            "runtime": runtime,
+            "rating": rating.get("star", "N/A"),
+            "votes": rating.get("count", "N/A"),
+            "poster": poster,
+            "backdrop": backdrop,
             "logo": None,
-            "plot": "N/A",
-            "director": "N/A",
-            "actors": "N/A",
-            "url": item.get("imdb") or f"https://www.imdb.com/title/{item.get('id')}",
+            "plot": item.get("plot") or "N/A",
+            "director": ", ".join(directors[:3]) if directors else "N/A",
+            "actors": ", ".join(cast[:7]) if cast else "N/A",
+            "writers": ", ".join(writers[:5]) if writers else "N/A",
+            "url": tmdb_url or imdb_url or "",
+            "source": item.get("source") or matched.get("source") or "imdb",
         }
         _IMDB_FALLBACK_CACHE[cache_key] = (now, result)
         return result
     except Exception as exc:
-        logging.getLogger(__name__).warning("IMDb metadata fallback failed: %s", exc)
+        logging.getLogger(__name__).warning("Cloudflare exact-title API failed: %s", exc)
+        _IMDB_FALLBACK_CACHE[cache_key] = (now, None)
         return None
 
 async def get_poster(query, media_type_hint=None, season_number=None):
@@ -494,7 +521,21 @@ async def get_poster(query, media_type_hint=None, season_number=None):
     title = parsed.get("title", query)
     year = parsed.get("year", None)
 
-    # 1. Try TMDB if API key is present
+    # 1. Cloudflare API is the primary metadata source (IMDb first, exact TMDb fallback).
+    cloudflare_data = await _search_imdb_fallback(
+        title, year, media_type_hint=media_type_hint
+    )
+    if cloudflare_data:
+        # Keep the existing internal shape used by captions and poster generation.
+        if not cloudflare_data.get("url"):
+            cloudflare_data["url"] = (
+                f"https://www.imdb.com/title/{cloudflare_data['imdb_id']}"
+                if cloudflare_data.get("imdb_id") else ""
+            )
+        return cloudflare_data
+
+    # 2. Direct TMDb lookup remains the backup when Cloudflare is unavailable
+    # or cannot provide a usable exact match.
     if TMDB_API_KEY:
         TMDB_BASE = "https://api.themoviedb.org/3"
         timeout = aiohttp.ClientTimeout(total=10)
@@ -657,7 +698,7 @@ async def get_poster(query, media_type_hint=None, season_number=None):
                             result["imdb_id"] = imdb_fallback.get("imdb_id")
                     return result
 
-    # 2. Fallback to Wikidata for Bengali films if not found on TMDB.
+    # 3. Fallback to Wikidata for Bengali films if metadata sources did not match.
     # Never use a movie-only fallback for a filename identified as a TV series.
     if media_type_hint != "tv":
         try:
@@ -701,7 +742,7 @@ async def get_poster(query, media_type_hint=None, season_number=None):
             import logging
             logging.getLogger(__name__).warning(f"Error in Bengali film fallback: {e}")
 
-    # IMDb is queried only after TMDb and the existing Bengali-film fallback fail.
+    # Final legacy exact-title API retry is retained after the Bengali-film fallback.
     imdb_fallback = await _search_imdb_fallback(title, year, media_type_hint=media_type_hint)
     if imdb_fallback:
         return imdb_fallback
