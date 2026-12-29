@@ -3,7 +3,7 @@ import re
 
 from pyrogram import Client, filters, enums
 
-_LINK_RE = re.compile(r"https?://|www\\.|t\\.me/|telegram\\.me/|\\b[a-z0-9-]+\\.(?:com|net|org|in|io|co|me)\\b", re.I)
+_LINK_RE = re.compile(r"https?://|www\.|t\.me/|telegram\.me/|\b[a-z0-9-]+\.(?:com|net|org|in|io|co|me)\b", re.I)
 
 
 def _contains_link(message):
@@ -33,7 +33,7 @@ async def remove_non_admin_links(client, message):
         warning = await client.send_message(
             chat_id=message.chat.id,
             text=(
-                "⚠️ <b>Link Sharing Not Allowed</b>\\n\\n"
+                "⚠️ <b>Link Sharing Not Allowed</b>\n\n"
                 f"{message.from_user.mention}, only group administrators may share links. Your message was removed."
             ),
             parse_mode=enums.ParseMode.HTML
