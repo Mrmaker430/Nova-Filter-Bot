@@ -749,7 +749,7 @@ async def get_poster(query, media_type_hint=None, season_number=None):
     return None
 
 
-def _render_poster_canvas(data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle):
+def _render_poster_canvas(data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle, brand_logo_bytes=None):
     """Render the Cholochhitro Champagne Gold movie-update card using TMDb artwork."""
     if not data:
         return None
@@ -825,7 +825,18 @@ def _render_poster_canvas(data, backdrop_bytes, poster_bytes, logo_bytes, channe
 
         # Cholochhitro header branding.
         draw.ellipse((52, 48, 158, 154), fill=C["black"], outline=C["gold"], width=5)
-        centered_text(draw, (105, 96), "C", font(54), C["gold"])
+        if brand_logo_bytes:
+            try:
+                brand_logo = Image.open(io.BytesIO(brand_logo_bytes)).convert("RGBA")
+                brand_logo = ImageOps.contain(brand_logo, (88, 88), method=Image.Resampling.LANCZOS)
+                circle = Image.new("L", brand_logo.size, 0)
+                ImageDraw.Draw(circle).ellipse((0, 0, brand_logo.width - 1, brand_logo.height - 1), fill=255)
+                brand_logo.putalpha(circle)
+                canvas.alpha_composite(brand_logo, (105 - brand_logo.width // 2, 101 - brand_logo.height // 2))
+            except Exception:
+                centered_text(draw, (105, 96), "C", font(54), C["gold"])
+        else:
+            centered_text(draw, (105, 96), "C", font(54), C["gold"])
         centered_text(draw, (185, 101), to_small_caps("CHOLOCHHITRO"), font(35), C["white"], anchor="lm")
 
         # Left-side About card.
@@ -994,9 +1005,10 @@ async def generate_poster_image(data, channel_handle=None):
         backdrop_bytes = await _fetch_bytes(session, data.get('backdrop'))
         poster_bytes = await _fetch_bytes(session, data.get('poster'))
         logo_bytes = await _fetch_bytes(session, data.get('logo'))
+        brand_logo_bytes = await _fetch_bytes(session, os.getenv('CHOLOCHHITRO_LOGO_URL', '').strip())
 
     return await asyncio.to_thread(
-        _render_poster_canvas, data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle
+        _render_poster_canvas, data, backdrop_bytes, poster_bytes, logo_bytes, channel_handle, brand_logo_bytes
     )
 
 async def get_file_cover(file_name):
